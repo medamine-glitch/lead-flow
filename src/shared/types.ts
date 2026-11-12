@@ -156,13 +156,13 @@ export type LeadCard = Pick<
   | 'code' | 'full_name' | 'phone_e164' | 'source' | 'campaign' | 'ad_name' | 'stage' | 'last_outcome'
   | 'last_note' | 'call_attempts' | 'last_call_at' | 'next_followup_at' | 'assigned_to' | 'deal_value'
   | 'unread' | 'last_inbound_at' | 'returned_lead' | 'created_at' | 'updated_at' | 'city' | 'utm_source'
-  | 'lost_reason' | 'archived'
+  | 'lost_reason' | 'archived' | 'service_interest'
 >;
 
 export const LEAD_CARD_FIELDS: (keyof LeadCard)[] = [
   'code', 'full_name', 'phone_e164', 'source', 'campaign', 'ad_name', 'stage', 'last_outcome', 'last_note',
   'call_attempts', 'last_call_at', 'next_followup_at', 'assigned_to', 'deal_value', 'unread', 'last_inbound_at',
-  'returned_lead', 'created_at', 'updated_at', 'city', 'utm_source', 'lost_reason', 'archived',
+  'returned_lead', 'created_at', 'updated_at', 'city', 'utm_source', 'lost_reason', 'archived', 'service_interest',
 ];
 
 export interface TimelineItem {

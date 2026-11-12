@@ -15,6 +15,8 @@ import { api } from '@/lib/api';
 import { useI18n, type Locale, type TKey } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { NotificationBell } from './NotificationBell';
+import { QuickLogProvider } from './lead/QuickLogContext';
+import { StageDialogsProvider } from './lead/StageDialogs';
 
 const LeadDrawer = lazy(() => import('./lead/LeadDrawer'));
 const NewLeadDialog = lazy(() => import('./lead/NewLeadDialog'));
@@ -74,6 +76,8 @@ export function AppShell() {
   ];
 
   return (
+    <QuickLogProvider>
+    <StageDialogsProvider>
     <div className="flex min-h-dvh">
       {/* Desktop sidebar */}
       <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-e bg-card/60 p-3 backdrop-blur lg:flex">
@@ -158,6 +162,8 @@ export function AppShell() {
         {search && <SearchDialog open onOpenChange={setSearch} />}
       </Suspense>
     </div>
+    </StageDialogsProvider>
+    </QuickLogProvider>
   );
 }
 

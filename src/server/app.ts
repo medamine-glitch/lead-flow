@@ -5,6 +5,7 @@ import type { HonoEnv } from './hono';
 import { requireAuth } from './hono';
 import { HttpError } from './lib/http';
 import { authRoutes } from './routes/auth';
+import { leadRoutes } from './routes/leads';
 import { getStore } from './store';
 
 export function createApp() {
@@ -35,7 +36,7 @@ export function createApp() {
   app.route('/auth', authRoutes);
 
   // Session-protected routers (each gets requireAuth on its own prefix so public routes stay public).
-  const secured: [string, Hono<HonoEnv>][] = [];
+  const secured: [string, Hono<HonoEnv>][] = [['/leads', leadRoutes]];
   for (const [prefix, r] of secured) {
     app.use(`${prefix}/*`, requireAuth);
     app.use(prefix, requireAuth);
