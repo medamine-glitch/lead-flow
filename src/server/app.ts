@@ -4,6 +4,8 @@ import type { AppCtx } from './context';
 import type { HonoEnv } from './hono';
 import { requireAuth } from './hono';
 import { HttpError } from './lib/http';
+import './hooks';
+import { accountRoutes, settingsRoutes, teamRoutes } from './routes/admin';
 import { authRoutes } from './routes/auth';
 import { dealRoutes } from './routes/calls';
 import { campaignRoutes, dashboardRoutes, expenseRoutes, financeRoutes, paymentRoutes } from './routes/finance';
@@ -58,6 +60,9 @@ export function createApp() {
     ['/expenses', expenseRoutes],
     ['/campaigns', campaignRoutes],
     ['/dashboard', dashboardRoutes],
+    ['/team', teamRoutes],
+    ['/settings', settingsRoutes],
+    ['/account', accountRoutes],
   ];
   for (const [prefix, r] of secured) {
     app.use(`${prefix}/*`, requireAuth);

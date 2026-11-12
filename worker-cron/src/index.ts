@@ -4,6 +4,7 @@
  * bindings (same KV namespace, same secrets) and runs the jobs directly: no HTTP hop, no extra
  * Functions request.
  */
+import '../../src/server/hooks';
 import type { AppCtx } from '../../src/server/context';
 import { runCron, tasksForMinute } from '../../src/server/cron';
 import type { Env } from '../../src/server/env';

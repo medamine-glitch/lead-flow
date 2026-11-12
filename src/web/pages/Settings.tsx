@@ -1,3 +1,411 @@
-export default function PageSettings() {
-  return <h1 className="text-xl font-semibold">Settings</h1>;
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { CheckCircle2, Copy, Download, ExternalLink, RefreshCw, XCircle } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { toast } from 'sonner';
+import type { Outcome, Settings as S, Stage } from '@shared/types';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input, Label, Select, Textarea } from '@/components/ui/input';
+import { Skeleton } from '@/components/ui/misc';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useBoot } from '@/hooks/useBoot';
+import { api, ApiError } from '@/lib/api';
+import { useI18n } from '@/lib/i18n';
+import { cn } from '@/lib/utils';
+
+interface SettingsData {
+  settings: S;
+  stages: Stage[];
+  outcomes: Outcome[];
+  publicApiKey: string;
+  origin: string;
+  integrations: {
+    sheets: { driver: string; sheetUrl: string };
+    whatsapp: { configured: boolean; webhookUrl: string; verifyTokenSet: boolean; appSecretSet: boolean };
+    push: { configured: boolean };
+    capi: { configured: boolean; enabled: boolean };
+    retryQueue: number;
+  };
+}
+
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+function useSave() {
+  const qc = useQueryClient();
+  const { t } = useI18n();
+  return useMutation({
+    mutationFn: ({ path, method, body }: { path: string; method: 'PATCH' | 'PUT' | 'POST'; body?: unknown }) => api(path, { method, body }),
+    onSuccess: () => {
+      toast.success(t('common.saved'));
+      qc.invalidateQueries({ queryKey: ['settings'] });
+      qc.invalidateQueries({ queryKey: ['me'] });
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? `${e.message}` : 'Failed'),
+  });
+}
+
+export default function Settings() {
+  const { t } = useI18n();
+  const { data, isLoading } = useQuery({ queryKey: ['settings'], queryFn: () => api<SettingsData>('/settings') });
+  if (isLoading || !data) return <Skeleton className="h-96" />;
+  return (
+    <div className="mx-auto flex max-w-4xl flex-col gap-4">
+      <h1 className="text-2xl font-semibold tracking-tight">{t('nav.settings')}</h1>
+      <Tabs defaultValue="general">
+        <TabsList className="w-full justify-start">
+          <TabsTrigger value="general">{t('settings.general')}</TabsTrigger>
+          <TabsTrigger value="reminders">{t('settings.reminders')}</TabsTrigger>
+          <TabsTrigger value="stages">{t('settings.stages')}</TabsTrigger>
+          <TabsTrigger value="outcomes">{t('settings.outcomes')}</TabsTrigger>
+          <TabsTrigger value="integrations">{t('settings.integrations')}</TabsTrigger>
+          <TabsTrigger value="website">{t('settings.website')}</TabsTrigger>
+          <TabsTrigger value="backup">{t('settings.backup')}</TabsTrigger>
+        </TabsList>
+        <TabsContent value="general"><General data={data} /></TabsContent>
+        <TabsContent value="reminders"><ReminderRules data={data} /></TabsContent>
+        <TabsContent value="stages"><StagesEditor stages={data.stages} /></TabsContent>
+        <TabsContent value="outcomes"><OutcomesEditor outcomes={data.outcomes} /></TabsContent>
+        <TabsContent value="integrations"><Integrations data={data} /></TabsContent>
+        <TabsContent value="website"><Website data={data} /></TabsContent>
+        <TabsContent value="backup"><Backup data={data} /></TabsContent>
+      </Tabs>
+    </div>
+  );
+}
+
+function Field({ label, children, hint, className }: { label: string; children: React.ReactNode; hint?: string; className?: string }) {
+  return (
+    <div className={cn('flex flex-col gap-1.5', className)}>
+      <Label>{label}</Label>
+      {children}
+      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+    </div>
+  );
+}
+
+function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border p-3 text-sm">
+      {label}
+      <button type="button" role="switch" aria-checked={checked} onClick={() => onChange(!checked)} className={cn('relative h-6 w-11 shrink-0 rounded-full transition-colors', checked ? 'bg-primary' : 'bg-muted-foreground/30')}>
+        <span className={cn('absolute top-0.5 size-5 rounded-full bg-white shadow transition-all', checked ? 'start-[22px]' : 'start-0.5')} />
+      </button>
+    </label>
+  );
+}
+
+function General({ data }: { data: SettingsData }) {
+  const boot = useBoot();
+  const save = useSave();
+  const [s, setS] = useState(data.settings);
+  useEffect(() => setS(data.settings), [data.settings]);
+  const submit = () =>
+    save.mutate({
+      path: '/settings',
+      method: 'PATCH',
+      body: {
+        count_form_leads: s.count_form_leads, round_robin: s.round_robin, default_assignee: s.default_assignee, timezone: s.timezone, currency: s.currency,
+        working_hours: s.working_hours, quiet_hours: s.quiet_hours, daily_summary_time: s.daily_summary_time, whatsapp_prefill: s.whatsapp_prefill,
+        whatsapp_display_number: s.whatsapp_display_number, quick_replies: s.quick_replies.filter(Boolean),
+      },
+    });
+  return (
+    <Card>
+      <CardContent className="grid gap-4 pt-5 sm:grid-cols-2">
+        <Toggle label="Count form submissions as leads" checked={s.count_form_leads} onChange={(v) => setS({ ...s, count_form_leads: v })} />
+        <Toggle label="Round-robin assignment" checked={s.round_robin} onChange={(v) => setS({ ...s, round_robin: v })} />
+        <Field label="Default assignee (when round-robin is off)">
+          <Select value={s.default_assignee} onChange={(e) => setS({ ...s, default_assignee: e.target.value })}>
+            <option value="">Unassigned</option>
+            {boot.users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+          </Select>
+        </Field>
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="Timezone"><Input value={s.timezone} onChange={(e) => setS({ ...s, timezone: e.target.value })} /></Field>
+          <Field label="Currency"><Input value={s.currency} maxLength={3} onChange={(e) => setS({ ...s, currency: e.target.value.toUpperCase() })} /></Field>
+        </div>
+        <Field label="Working hours">
+          <div className="flex items-center gap-2">
+            <Input type="time" value={s.working_hours.start} onChange={(e) => setS({ ...s, working_hours: { ...s.working_hours, start: e.target.value } })} />
+            –
+            <Input type="time" value={s.working_hours.end} onChange={(e) => setS({ ...s, working_hours: { ...s.working_hours, end: e.target.value } })} />
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {DAYS.map((d, i) => {
+              const on = s.working_hours.days.includes(i);
+              return (
+                <button type="button" key={d} onClick={() => setS({ ...s, working_hours: { ...s.working_hours, days: on ? s.working_hours.days.filter((x) => x !== i) : [...s.working_hours.days, i].sort() } })} className={cn('rounded-lg border px-2 py-1 text-xs', on && 'border-primary bg-accent')}>
+                  {d}
+                </button>
+              );
+            })}
+          </div>
+        </Field>
+        <Field label="Quiet hours (no push)">
+          <div className="flex items-center gap-2">
+            <Input type="time" value={s.quiet_hours.start} onChange={(e) => setS({ ...s, quiet_hours: { ...s.quiet_hours, start: e.target.value } })} />
+            –
+            <Input type="time" value={s.quiet_hours.end} onChange={(e) => setS({ ...s, quiet_hours: { ...s.quiet_hours, end: e.target.value } })} />
+          </div>
+        </Field>
+        <Field label="Morning summary at"><Input type="time" value={s.daily_summary_time} onChange={(e) => setS({ ...s, daily_summary_time: e.target.value })} /></Field>
+        <Field label="WhatsApp number (international, digits)" hint="Used by the website button: wa.me/<number>"><Input value={s.whatsapp_display_number} onChange={(e) => setS({ ...s, whatsapp_display_number: e.target.value.replace(/\D/g, '') })} placeholder="2126XXXXXXXX" /></Field>
+        <Field label="Pre-filled WhatsApp message" hint="[#CODE] is replaced by the tracking code" className="sm:col-span-2"><Input value={s.whatsapp_prefill} onChange={(e) => setS({ ...s, whatsapp_prefill: e.target.value })} /></Field>
+        <Field label="Quick replies (one per line)" className="sm:col-span-2">
+          <Textarea rows={4} value={s.quick_replies.join('\n')} onChange={(e) => setS({ ...s, quick_replies: e.target.value.split('\n') })} />
+        </Field>
+        <Button className="sm:col-span-2 sm:justify-self-end" onClick={submit} disabled={save.isPending}>Save</Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+function ReminderRules({ data }: { data: SettingsData }) {
+  const save = useSave();
+  const [r, setR] = useState(data.settings.reminder_rules);
+  const n = (k: keyof typeof r, label: string, hint?: string) => (
+    <Field label={label} hint={hint}>
+      <Input type="number" min={0} value={String(r[k])} onChange={(e) => setR({ ...r, [k]: Number(e.target.value) })} />
+    </Field>
+  );
+  return (
+    <Card>
+      <CardContent className="grid gap-4 pt-5 sm:grid-cols-2">
+        <Field label="No answer: retry after (days, comma separated)" hint="Attempt 1 → +1 day, attempt 2 → +2 days…">
+          <Input value={r.no_answer_retry_days.join(', ')} onChange={(e) => setR({ ...r, no_answer_retry_days: e.target.value.split(',').map((x) => Number(x.trim())).filter((x) => !Number.isNaN(x)) })} />
+        </Field>
+        {n('max_attempts', 'Max attempts before asking “keep trying or Lost?”')}
+        {n('interested_days', 'Interested → follow up after (days)')}
+        {n('thinking_days', 'Thinking → follow up after (days)')}
+        {n('price_too_high_days', 'Price too high → follow up after (days)')}
+        {n('uncalled_new_agent_minutes', 'New lead not called: alert assignee after (min)')}
+        {n('uncalled_new_admin_minutes', 'New lead not called: alert admin after (min)')}
+        <p className="text-xs text-muted-foreground sm:col-span-2">“Call back later” uses the exact date chosen. Times are moved into working hours automatically.</p>
+        <Button className="sm:col-span-2 sm:justify-self-end" onClick={() => save.mutate({ path: '/settings', method: 'PATCH', body: { reminder_rules: r } })}>Save</Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+function StagesEditor({ stages }: { stages: Stage[] }) {
+  const save = useSave();
+  const [list, setList] = useState(stages);
+  return (
+    <Card>
+      <CardContent className="flex flex-col gap-2 pt-5">
+        {list.map((s, i) => (
+          <div key={s.id} className="grid grid-cols-[auto_1fr_auto_auto] items-center gap-2">
+            <input type="color" value={s.color} onChange={(e) => setList(list.map((x, j) => (j === i ? { ...x, color: e.target.value } : x)))} className="size-9 rounded-lg" aria-label="Color" />
+            <Input value={s.name} onChange={(e) => setList(list.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
+            <span className="w-12 text-xs text-muted-foreground">{s.kind}</span>
+            <Input type="number" className="w-20" value={s.order} onChange={(e) => setList(list.map((x, j) => (j === i ? { ...x, order: Number(e.target.value) } : x)))} aria-label="Order" />
+          </div>
+        ))}
+        <Button
+          variant="outline"
+          className="self-start"
+          onClick={() => {
+            const id = prompt('Stage id (lowercase, e.g. "appointment")')?.trim();
+            if (id && /^[a-z0-9_]{2,40}$/.test(id)) setList([...list, { id, name: id, order: list.length + 1, color: '#64748b', kind: 'open' }]);
+          }}
+        >
+          Add stage
+        </Button>
+        <p className="text-xs text-muted-foreground">Stages are never deleted (leads may use them). Ids are stable; names, colors and order are editable.</p>
+        <Button className="self-end" onClick={() => save.mutate({ path: '/settings/stages', method: 'PUT', body: list })}>Save</Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+function OutcomesEditor({ outcomes }: { outcomes: Outcome[] }) {
+  const save = useSave();
+  const [list, setList] = useState(outcomes);
+  return (
+    <Card>
+      <CardContent className="flex flex-col gap-2 pt-5">
+        {list.map((o, i) => (
+          <div key={o.id} className="grid grid-cols-[auto_1fr_auto_auto] items-center gap-2">
+            <input type="color" value={o.color} onChange={(e) => setList(list.map((x, j) => (j === i ? { ...x, color: e.target.value } : x)))} className="size-9 rounded-lg" aria-label="Color" />
+            <Input value={o.label} onChange={(e) => setList(list.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} />
+            <Input type="number" className="w-20" value={o.order} onChange={(e) => setList(list.map((x, j) => (j === i ? { ...x, order: Number(e.target.value) } : x)))} aria-label="Order" />
+            <label className="flex items-center gap-1 text-xs">
+              <input type="checkbox" checked={o.active} onChange={(e) => setList(list.map((x, j) => (j === i ? { ...x, active: e.target.checked } : x)))} /> active
+            </label>
+          </div>
+        ))}
+        <Button
+          variant="outline"
+          className="self-start"
+          onClick={() => {
+            const id = prompt('Outcome id (lowercase, e.g. "booked_visit")')?.trim();
+            if (id && /^[a-z0-9_]{2,40}$/.test(id)) setList([...list, { id, label: id, color: '#64748b', order: list.length + 1, active: true }]);
+          }}
+        >
+          Add outcome
+        </Button>
+        <p className="text-xs text-muted-foreground">Built-in outcomes drive the reminder and stage rules. Custom outcomes schedule a follow-up after 1 day.</p>
+        <Button className="self-end" onClick={() => save.mutate({ path: '/settings/outcomes', method: 'PUT', body: list })}>Save</Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+function Status({ ok, label, children }: { ok: boolean; label: string; children?: React.ReactNode }) {
+  return (
+    <div className="flex items-start gap-3 rounded-xl border p-3">
+      {ok ? <CheckCircle2 className="mt-0.5 size-5 text-emerald-600" /> : <XCircle className="mt-0.5 size-5 text-muted-foreground" />}
+      <div className="min-w-0 flex-1 text-sm">
+        <p className="font-medium">
+          {label} <span className="text-xs font-normal text-muted-foreground">{ok ? 'configured' : 'not configured'}</span>
+        </p>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function copy(text: string) {
+  navigator.clipboard.writeText(text).then(() => toast.success('Copied'));
+}
+
+function Integrations({ data }: { data: SettingsData }) {
+  const save = useSave();
+  const i = data.integrations;
+  return (
+    <Card>
+      <CardContent className="flex flex-col gap-3 pt-5">
+        <Status ok={i.sheets.driver === 'sheets' && !!i.sheets.sheetUrl} label="Google Sheets database">
+          {i.sheets.sheetUrl ? (
+            <a className="inline-flex items-center gap-1 text-primary" href={i.sheets.sheetUrl} target="_blank" rel="noreferrer">Open the spreadsheet <ExternalLink className="size-3" /></a>
+          ) : (
+            <p className="text-xs text-muted-foreground">Running in {i.sheets.driver} mode.</p>
+          )}
+          {i.retryQueue > 0 && <p className="text-xs text-amber-600">{i.retryQueue} write batch(es) waiting in the retry queue (flushed every minute).</p>}
+        </Status>
+        <Status ok={i.whatsapp.configured && i.whatsapp.appSecretSet} label="WhatsApp Cloud API">
+          <p className="text-xs text-muted-foreground">Webhook URL (subscribe to “messages”):</p>
+          <button onClick={() => copy(i.whatsapp.webhookUrl)} className="mt-1 flex items-center gap-1 break-all rounded-lg bg-muted px-2 py-1 text-start font-mono text-xs">{i.whatsapp.webhookUrl} <Copy className="size-3 shrink-0" /></button>
+          {!i.whatsapp.verifyTokenSet && <p className="text-xs text-destructive">WHATSAPP_VERIFY_TOKEN secret missing.</p>}
+          {!i.whatsapp.appSecretSet && <p className="text-xs text-destructive">WHATSAPP_APP_SECRET missing: webhooks will be rejected.</p>}
+        </Status>
+        <Status ok={i.push.configured} label="Web Push (VAPID)">
+          <Button size="sm" variant="outline" className="mt-1" onClick={() => api('/push/test', { method: 'POST' }).then((r) => toast.info(`Sent to ${(r as { sent: number }).sent} device(s)`))}>Send test push to me</Button>
+        </Status>
+        <Status ok={i.capi.configured} label="Meta Conversions API (optional)">
+          <p className="text-xs text-muted-foreground">Sends “Contact” when a new WhatsApp lead writes, and “Purchase” when a deal is won, with hashed phone + fbp/fbc so Meta optimises for real conversations.</p>
+          {i.capi.configured && (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <Toggle label="Enabled" checked={i.capi.enabled} onChange={(v) => save.mutate({ path: '/settings', method: 'PATCH', body: { capi_enabled: v } })} />
+              <Button size="sm" variant="outline" onClick={() => api<{ ok: boolean }>('/settings/capi-test', { method: 'POST' }).then((r) => toast[r.ok ? 'success' : 'error'](r.ok ? 'Event accepted by Meta' : 'Not sent (disabled or rejected)'))}>Send test event</Button>
+            </div>
+          )}
+        </Status>
+      </CardContent>
+    </Card>
+  );
+}
+
+function Website({ data }: { data: SettingsData }) {
+  const qc = useQueryClient();
+  const rotate = useMutation({
+    mutationFn: () => api('/settings/rotate-key', { method: 'POST' }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['settings'] });
+      toast.success('New key generated: update the snippet on your website');
+    },
+  });
+  const num = data.settings.whatsapp_display_number || '2126XXXXXXXX';
+  const snippet = `<script src="${data.origin}/leadflow.js" data-key="${data.publicApiKey}" data-whatsapp="${num}" defer></script>`;
+  const button = `<a href="https://wa.me/${num}" data-leadflow-whatsapp>Chat on WhatsApp</a>`;
+  const form = `<form data-leadflow-form>
+  <input name="full_name" required placeholder="Name">
+  <input name="phone" type="tel" required placeholder="Phone">
+  <input name="city" placeholder="City">
+  <input name="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true">
+  <button>Call me back</button>
+</form>`;
+  const block = (title: string, code: string, desc?: string) => (
+    <Card>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+        {desc && <CardDescription>{desc}</CardDescription>}
+      </CardHeader>
+      <CardContent>
+        <div className="relative">
+          <pre className="overflow-x-auto rounded-xl bg-muted p-3 text-xs"><code>{code}</code></pre>
+          <Button size="icon-sm" variant="ghost" className="absolute end-1 top-1" onClick={() => copy(code)} aria-label="Copy"><Copy /></Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+  return (
+    <div className="flex flex-col gap-3">
+      {block('1. Add the snippet (before </body>)', snippet, 'Captures UTM, ad name, fbclid, _fbp/_fbc, landing page and referrer for 30 days. Under 5 KB, no dependencies.')}
+      {block('2. WhatsApp buttons', button, 'Any element with data-leadflow-whatsapp gets a tracking code. Clicks are only counted; a lead is created when the visitor actually sends the message. If the CRM is unreachable the visitor still gets to WhatsApp.')}
+      {block('3. Forms', form, 'Forms with data-leadflow-form are sent to the CRM. Or call LeadFlow.submitForm(formElement) yourself. Listen to the "leadflow:success" event to show your own message (add data-silent).')}
+      <Card>
+        <CardContent className="flex flex-wrap items-center gap-3 pt-5 text-sm">
+          <span>Public API key: <code className="rounded bg-muted px-1">{data.publicApiKey}</code></span>
+          <Button size="sm" variant="outline" onClick={() => confirm('Generate a new key? The old one stops working immediately.') && rotate.mutate()}>
+            <RefreshCw /> Rotate
+          </Button>
+          <p className="w-full text-xs text-muted-foreground">Also add your website origin to PUBLIC_CORS_ORIGINS (wrangler.toml) so browsers may call the API.</p>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function Backup({ data }: { data: SettingsData }) {
+  const [busy, setBusy] = useState(false);
+  const download = async (format: 'csv' | 'json') => {
+    setBusy(true);
+    try {
+      const res = await api<{ exportedAt: string; tabs: Record<string, Record<string, unknown>[]> }>('/settings/backup');
+      const stamp = res.exportedAt.slice(0, 10);
+      if (format === 'json') save(new Blob([JSON.stringify(res, null, 2)], { type: 'application/json' }), `leadflow-backup-${stamp}.json`);
+      else for (const [tab, rows] of Object.entries(res.tabs)) if (rows.length) save(new Blob(['﻿' + toCsv(rows)], { type: 'text/csv' }), `leadflow-${tab}-${stamp}.csv`);
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : 'Backup failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const xlsx = data.integrations.sheets.sheetUrl ? `${data.integrations.sheets.sheetUrl}/export?format=xlsx` : '';
+  return (
+    <Card>
+      <CardContent className="flex flex-col gap-3 pt-5">
+        <p className="text-sm text-muted-foreground">The Google Sheet itself is a live, readable mirror of everything. Download a copy regularly:</p>
+        <div className="flex flex-wrap gap-2">
+          {xlsx && (
+            <Button asChild>
+              <a href={xlsx} target="_blank" rel="noreferrer"><Download /> Download .xlsx (Google)</a>
+            </Button>
+          )}
+          <Button variant="outline" onClick={() => download('csv')} disabled={busy}><Download /> CSV (one file per tab)</Button>
+          <Button variant="outline" onClick={() => download('json')} disabled={busy}><Download /> JSON (everything)</Button>
+        </div>
+        <p className="text-xs text-muted-foreground">The .xlsx link works for the sheet owner (signed into Google). Password hashes are never exported.</p>
+      </CardContent>
+    </Card>
+  );
+}
+
+function toCsv(rows: Record<string, unknown>[]): string {
+  const cols = Object.keys(rows[0]);
+  const esc = (v: unknown) => {
+    let s = v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
+    if (/^[=+\-@]/.test(s)) s = `'${s}`;
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return [cols.join(','), ...rows.map((r) => cols.map((c) => esc(r[c])).join(','))].join('\n');
+}
+
+function save(blob: Blob, name: string) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }

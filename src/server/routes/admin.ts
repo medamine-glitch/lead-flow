@@ -1,0 +1,149 @@
+import { z } from 'zod';
+import { outcomeSchema, stageSchema, userCreateSchema, userPatchSchema } from '../../shared/schemas';
+import { TAB_NAMES } from '../../shared/tabs';
+import { DEFAULT_SETTINGS } from '../../shared/types';
+import { loadSettings } from '../context';
+import { json, requireAdmin, router } from '../hono';
+import { verifyPassword } from '../lib/crypto';
+import { HttpError, badRequest } from '../lib/http';
+import { publicApiKey } from '../lib/publicKey';
+import { whatsappConfigured } from '../lib/whatsappApi';
+import { Batch } from '../store/Store';
+import { capiConfigured, sendCapi } from '../services/capi';
+import { upsertSetting } from '../services/leads';
+import { pendingCount } from '../store/retryQueue';
+import { createUser, listAllUsers, updateUser } from '../services/users';
+
+export const teamRoutes = router();
+teamRoutes.use('*', requireAdmin);
+teamRoutes.get('/', async (c) => c.json({ users: await listAllUsers(c.var.app) }));
+teamRoutes.post('/', async (c) => c.json({ user: await createUser(c.var.app, await json(c, userCreateSchema)) }, 201));
+teamRoutes.patch('/:id', async (c) => c.json({ user: await updateUser(c.var.app, c.req.param('id'), await json(c, userPatchSchema)) }));
+
+/** Any signed-in user: own locale / password. */
+export const accountRoutes = router();
+accountRoutes.patch('/', async (c) => {
+  const input = await json(c, z.object({ locale: z.enum(['en', 'fr', 'ar']).optional(), current_password: z.string().optional(), new_password: z.string().min(8).max(200).optional() }));
+  const app = c.var.app;
+  if (input.new_password) {
+    const u = await app.store.get('users', c.var.user.id);
+    if (!u || !input.current_password || !(await verifyPassword(input.current_password, u.password_hash))) throw new HttpError(400, 'current password is wrong');
+  }
+  const user = await updateUser(app, c.var.user.id, { locale: input.locale, password: input.new_password });
+  return c.json({ user });
+});
+
+const settingsPatchSchema = z
+  .object({
+    count_form_leads: z.boolean(),
+    round_robin: z.boolean(),
+    default_assignee: z.string().max(60),
+    timezone: z.string().max(60).refine((tz) => {
+      try {
+        new Intl.DateTimeFormat('en', { timeZone: tz });
+        return true;
+      } catch {
+        return false;
+      }
+    }, 'invalid timezone'),
+    currency: z.string().regex(/^[A-Z]{3}$/),
+    working_hours: z.object({ start: z.string().regex(/^\d{2}:\d{2}$/), end: z.string().regex(/^\d{2}:\d{2}$/), days: z.array(z.number().int().min(0).max(6)).max(7) }),
+    quiet_hours: z.object({ start: z.string().regex(/^\d{2}:\d{2}$/), end: z.string().regex(/^\d{2}:\d{2}$/) }),
+    reminder_rules: z.object({
+      no_answer_retry_days: z.array(z.number().min(0).max(60)).min(1).max(10),
+      max_attempts: z.number().int().min(1).max(20),
+      thinking_days: z.number().min(0).max(60),
+      interested_days: z.number().min(0).max(60),
+      price_too_high_days: z.number().min(0).max(60),
+      uncalled_new_agent_minutes: z.number().int().min(5).max(1440),
+      uncalled_new_admin_minutes: z.number().int().min(5).max(2880),
+    }),
+    whatsapp_prefill: z.string().min(1).max(500),
+    whatsapp_display_number: z.string().max(20),
+    quick_replies: z.array(z.string().min(1).max(1000)).max(30),
+    capi_enabled: z.boolean(),
+    daily_summary_time: z.string().regex(/^\d{2}:\d{2}$/),
+  })
+  .partial();
+
+export const settingsRoutes = router();
+settingsRoutes.use('*', requireAdmin);
+
+settingsRoutes.get('/', async (c) => {
+  const app = c.var.app;
+  const env = c.env;
+  const settings = await loadSettings(app);
+  const { stages, outcomes } = await app.store.listMany(['stages', 'outcomes'] as const);
+  const origin = new URL(c.req.url).origin;
+  return c.json({
+    settings,
+    stages: stages.sort((a, b) => a.order - b.order),
+    outcomes: outcomes.sort((a, b) => a.order - b.order),
+    publicApiKey: await publicApiKey(env.PUBLIC_API_KEY_SALT, settings.public_api_key_version),
+    origin,
+    integrations: {
+      sheets: { driver: env.STORE_DRIVER ?? 'sheets', sheetUrl: env.GOOGLE_SHEET_ID ? `https://docs.google.com/spreadsheets/d/${env.GOOGLE_SHEET_ID}` : '' },
+      whatsapp: { configured: whatsappConfigured(env), webhookUrl: `${origin}/api/webhooks/whatsapp`, verifyTokenSet: !!env.WHATSAPP_VERIFY_TOKEN, appSecretSet: !!env.WHATSAPP_APP_SECRET },
+      push: { configured: !!(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY) },
+      capi: { configured: capiConfigured(env), enabled: settings.capi_enabled },
+      retryQueue: await pendingCount(env.KV).catch(() => -1),
+    },
+  });
+});
+
+settingsRoutes.patch('/', async (c) => {
+  const patch = await json(c, settingsPatchSchema);
+  const app = c.var.app;
+  const rows = await app.store.list('settings');
+  const b = new Batch(app.store);
+  const upsert = upsertSetting(b, rows.map((r) => r.key), app.now().toISOString());
+  for (const [k, v] of Object.entries(patch)) if (k in DEFAULT_SETTINGS) upsert(k, v);
+  await b.commit();
+  return c.json({ settings: await loadSettings(app) });
+});
+
+settingsRoutes.post('/rotate-key', async (c) => {
+  const app = c.var.app;
+  const s = await loadSettings(app);
+  const rows = await app.store.list('settings');
+  const b = new Batch(app.store);
+  upsertSetting(b, rows.map((r) => r.key), app.now().toISOString())('public_api_key_version', s.public_api_key_version + 1);
+  await b.commit();
+  return c.json({ publicApiKey: await publicApiKey(c.env.PUBLIC_API_KEY_SALT, s.public_api_key_version + 1) });
+});
+
+/** Stages/outcomes: upsert by id (rows are never deleted; outcomes have an `active` flag). */
+settingsRoutes.put('/stages', async (c) => {
+  const list = await json(c, z.array(stageSchema).min(2).max(15));
+  if (!list.some((s) => s.kind === 'won') || !list.some((s) => s.kind === 'lost')) throw badRequest('need at least one won and one lost stage');
+  const app = c.var.app;
+  const existing = new Set((await app.store.list('stages')).map((s) => s.id));
+  const b = new Batch(app.store);
+  for (const s of list) existing.has(s.id) ? b.update('stages', s.id, s) : b.append('stages', s);
+  await b.commit();
+  return c.json({ ok: true });
+});
+
+settingsRoutes.put('/outcomes', async (c) => {
+  const list = await json(c, z.array(outcomeSchema).min(1).max(30));
+  const app = c.var.app;
+  const existing = new Set((await app.store.list('outcomes')).map((s) => s.id));
+  const b = new Batch(app.store);
+  for (const o of list) existing.has(o.id) ? b.update('outcomes', o.id, o) : b.append('outcomes', o);
+  await b.commit();
+  return c.json({ ok: true });
+});
+
+settingsRoutes.post('/capi-test', async (c) => {
+  const app = c.var.app;
+  const lead = (await app.store.list('leads')).find((l) => l.fbc || l.fbp || l.ctwa_clid) ?? (await app.store.list('leads'))[0];
+  if (!lead) throw badRequest('no lead to test with');
+  return c.json({ ok: await sendCapi(app, lead, 'Contact') });
+});
+
+/** Backup: every tab as JSON (1 batchGet). The UI turns it into CSV files; xlsx = Google export link. */
+settingsRoutes.get('/backup', async (c) => {
+  const data = await c.var.app.store.listMany(TAB_NAMES.filter((t) => t !== 'push_subs'));
+  const users = (data as Record<string, Record<string, unknown>[]>).users.map(({ password_hash: _p, ...u }) => u);
+  return c.json({ exportedAt: new Date().toISOString(), tabs: { ...data, users } });
+});

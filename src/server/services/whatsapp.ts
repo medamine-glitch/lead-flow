@@ -67,6 +67,7 @@ async function processInbound(ctx: AppCtx, m: InboundMessage): Promise<void> {
     // new lead (or returning lead): resolve attribution
     let tracking: Partial<Tracking> = {};
     let attribution: Attribution = 'none';
+    let ctwaClid = '';
     const code = extractClickCode(m.text);
     const click = code ? await getClick(ctx.env.KV, code) : null;
     if (click) {
@@ -76,6 +77,7 @@ async function processInbound(ctx: AppCtx, m: InboundMessage): Promise<void> {
       // Click-to-WhatsApp ad: Meta tells us which ad
       tracking = { utm_source: 'facebook', utm_medium: 'ctwa', ad_name: m.referral.headline ?? '', campaign: m.referral.source_id ?? '', landing_page: m.referral.source_url ?? '' };
       attribution = 'ctwa';
+      ctwaClid = m.referral.ctwa_clid ?? '';
     } else if (known) {
       attribution = 'phone';
     } else {
@@ -105,6 +107,10 @@ async function processInbound(ctx: AppCtx, m: InboundMessage): Promise<void> {
     created = res.created;
     pushes.push(...res.pushes);
     lead = res.lead;
+    if (created && ctwaClid) {
+      b.update('leads', lead.code, { ctwa_clid: ctwaClid });
+      lead = { ...lead, ctwa_clid: ctwaClid };
+    }
     if (!created) {
       const fresh = (await ctx.store.getFresh('leads', lead.code)) ?? lead;
       b.update('leads', lead.code, { last_inbound_at: m.timestamp, unread: (fresh.unread || 0) + 1 });

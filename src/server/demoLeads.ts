@@ -85,7 +85,7 @@ export function seedDemoLeads(b: Batch, now: Date): void {
         fbclid: '', fbp: '', fbc: '', landing_page: 'https://example.com/offer', referrer: '', attribution: campaign ? (source === 'form' ? 'form' : 'code') : 'none',
         stage: 'new', last_outcome: '', last_note: '', call_attempts: 0, last_call_at: '', next_followup_at: '', assigned_to: assignee, deal_value: 0,
         lost_reason: '', first_message_at: source === 'whatsapp' ? iso(created) : '', last_inbound_at: source === 'whatsapp' ? iso(created) : '',
-        last_outbound_at: '', unread: 0, returned_lead: r() < 0.06, archived: false, created_at: iso(created), updated_at: iso(created),
+        last_outbound_at: '', unread: 0, returned_lead: r() < 0.06, archived: false, created_at: iso(created), updated_at: iso(created), ctwa_clid: '',
       };
       if (source === 'whatsapp') {
         b.append('messages', { wa_message_id: `wamid.demo${seq}a`, lead_code: code, direction: 'in', type: 'text', body: `Bonjour, je voudrais plus d'informations sur ${lead.service_interest.toLowerCase()} [#DEMO${seq}]`, status: 'received', sent_by: '', created_at: iso(created) });

@@ -20,7 +20,7 @@ export const TABS = {
       last_note: 's', call_attempts: 'n', last_call_at: 'd', next_followup_at: 'd', assigned_to: 's',
       deal_value: 'n', lost_reason: 's', first_message_at: 'd', last_inbound_at: 'd',
       last_outbound_at: 'd', unread: 'n', returned_lead: 'b', archived: 'b', created_at: 'd',
-      updated_at: 'd',
+      updated_at: 'd', ctwa_clid: 's',
     },
   },
   messages: {
