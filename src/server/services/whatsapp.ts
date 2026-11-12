@@ -1,0 +1,249 @@
+import { extractClickCode, newId } from '../../shared/ids';
+import { normalizePhone } from '../../shared/phone';
+import type { Tracking } from '../../shared/schemas';
+import type { Attribution, Lead } from '../../shared/types';
+import { nextStatus, windowOpen } from '../../shared/whatsapp';
+import type { AppCtx } from '../context';
+import type { SessionUser } from '../env';
+import { HttpError, badRequest } from '../lib/http';
+import { parseWebhook, sendWhatsApp, whatsappConfigured, type InboundMessage } from '../lib/whatsappApi';
+import { Batch } from '../store/Store';
+import { getClick, guessRecentClick } from './clicks';
+import { getLeadForUser, ingestLead } from './leads';
+import { notify, type PushJob } from './notify';
+import { dispatchPushes } from './push';
+
+/** A message from a known lead counts as a new "returned lead" event only after this much silence. */
+const RETURN_AFTER_MS = 7 * 86_400_000;
+
+// isolate-level idempotency (fast path); the durable check is the messages tab itself
+const seen = new Set<string>();
+
+export type CapiHook = (ctx: AppCtx, lead: Lead, event: 'Contact' | 'Lead') => Promise<void>;
+let capiHook: CapiHook | null = null;
+export function setCapiHook(h: CapiHook): void {
+  capiHook = h;
+}
+
+export async function processWebhookPayload(ctx: AppCtx, payload: unknown): Promise<{ messages: number; statuses: number }> {
+  const { messages, statuses } = parseWebhook(payload);
+  for (const m of messages) await processInbound(ctx, m);
+  if (statuses.length) await applyStatuses(ctx, statuses);
+  return { messages: messages.length, statuses: statuses.length };
+}
+
+async function processInbound(ctx: AppCtx, m: InboundMessage): Promise<void> {
+  if (seen.has(m.id)) return;
+  const existingMsg = await ctx.store.get('messages', m.id);
+  if (existingMsg) {
+    seen.add(m.id);
+    return; // duplicate delivery from Meta
+  }
+  const phone = normalizePhone(m.from, ctx.env.DEFAULT_COUNTRY_CODE ?? '212');
+  if (!phone) return;
+  const now = ctx.now();
+  const nowIso = now.toISOString();
+  const b = new Batch(ctx.store);
+  const pushes: PushJob[] = [];
+  const leads = await ctx.store.list('leads');
+  const known = leads.find((l) => l.phone_e164 === phone);
+  let lead: Lead;
+  let created = false;
+
+  const lastActivity = known ? known.last_inbound_at || known.created_at : '';
+  const isContinuation = !!known && !!lastActivity && now.getTime() - new Date(lastActivity).getTime() < RETURN_AFTER_MS;
+  if (known && isContinuation) {
+    // ongoing conversation: just a chat message
+    const fresh = (await ctx.store.getFresh('leads', known.code)) ?? known;
+    const patch: Partial<Lead> = { last_inbound_at: m.timestamp, unread: (fresh.unread || 0) + 1, updated_at: nowIso };
+    if (!fresh.full_name && m.name) patch.full_name = m.name;
+    if (!fresh.first_message_at) patch.first_message_at = m.timestamp;
+    b.update('leads', known.code, patch);
+    lead = { ...fresh, ...patch } as Lead;
+    if (lead.assigned_to) {
+      notify(b, pushes, { user_id: lead.assigned_to, kind: 'message', title: `💬 ${lead.full_name || phone}`, body: m.text.slice(0, 120) || `[${m.type}]`, lead_code: lead.code, now: nowIso });
+    }
+  } else {
+    // new lead (or returning lead): resolve attribution
+    let tracking: Partial<Tracking> = {};
+    let attribution: Attribution = 'none';
+    const code = extractClickCode(m.text);
+    const click = code ? await getClick(ctx.env.KV, code) : null;
+    if (click) {
+      tracking = click;
+      attribution = 'code';
+    } else if (m.referral) {
+      // Click-to-WhatsApp ad: Meta tells us which ad
+      tracking = { utm_source: 'facebook', utm_medium: 'ctwa', ad_name: m.referral.headline ?? '', campaign: m.referral.source_id ?? '', landing_page: m.referral.source_url ?? '' };
+      attribution = 'ctwa';
+    } else if (known) {
+      attribution = 'phone';
+    } else {
+      const guess = await guessRecentClick(ctx.env.KV, now);
+      if (guess) {
+        tracking = guess;
+        attribution = 'guessed';
+      }
+    }
+    const parked = (await ctx.env.KV.get(`form:${phone}`, 'json').catch(() => null)) as { full_name?: string; email?: string; city?: string; service_interest?: string; tracking?: Partial<Tracking> } | null;
+    if (parked && attribution === 'none' && parked.tracking) {
+      tracking = parked.tracking;
+      attribution = 'form';
+    }
+    const res = await ingestLead(ctx, b, {
+      source: 'whatsapp',
+      phone,
+      full_name: parked?.full_name || m.name,
+      email: parked?.email,
+      city: parked?.city,
+      service_interest: parked?.service_interest,
+      message: m.text,
+      tracking,
+      attribution,
+      first_message_at: m.timestamp,
+    });
+    created = res.created;
+    pushes.push(...res.pushes);
+    lead = res.lead;
+    if (!created) {
+      const fresh = (await ctx.store.getFresh('leads', lead.code)) ?? lead;
+      b.update('leads', lead.code, { last_inbound_at: m.timestamp, unread: (fresh.unread || 0) + 1 });
+    }
+  }
+
+  b.append('messages', {
+    wa_message_id: m.id,
+    lead_code: lead.code,
+    direction: 'in',
+    type: m.type,
+    body: m.text.slice(0, 4096),
+    media_ref: m.media,
+    status: 'received',
+    sent_by: '',
+    created_at: m.timestamp,
+  });
+  await b.commit();
+  seen.add(m.id);
+  if (seen.size > 5000) seen.clear();
+  dispatchPushes(ctx, pushes);
+  if (created && capiHook) ctx.waitUntil(capiHook(ctx, lead, 'Contact').catch(() => {}));
+}
+
+async function applyStatuses(ctx: AppCtx, statuses: { id: string; status: string; error: string }[]): Promise<void> {
+  const b = new Batch(ctx.store);
+  for (const s of statuses) {
+    const msg = await ctx.store.get('messages', s.id);
+    if (!msg) continue; // sent outside the CRM
+    const status = nextStatus(msg.status, s.status);
+    if (status !== msg.status) b.update('messages', s.id, { status, ...(s.error ? { error: s.error } : {}) });
+  }
+  await b.commit();
+}
+
+// ---------- durable webhook queue (raw payloads whose processing failed) ----------
+const WH_MARKER = 'whq:pending';
+
+export async function enqueueWebhook(kv: KVNamespace, rawBody: string): Promise<void> {
+  await kv.put(`whq:${Date.now().toString().padStart(14, '0')}:${newId()}`, rawBody, { expirationTtl: 7 * 86400 });
+  await kv.put(WH_MARKER, '1', { expirationTtl: 7 * 86400 });
+}
+
+export async function flushWebhookQueue(ctx: AppCtx): Promise<number> {
+  const kv = ctx.env.KV;
+  if (!(await kv.get(WH_MARKER))) return 0;
+  let n = 0;
+  const page = await kv.list({ prefix: 'whq:' });
+  for (const k of page.keys) {
+    if (k.name === WH_MARKER) continue;
+    const raw = await kv.get(k.name);
+    if (!raw) continue;
+    try {
+      await processWebhookPayload(ctx, JSON.parse(raw));
+      await kv.delete(k.name);
+      n++;
+    } catch {
+      return n; // keep order, retry next run
+    }
+  }
+  if (page.list_complete) await kv.delete(WH_MARKER);
+  return n;
+}
+
+// ---------- sending ----------
+export async function sendMessage(
+  ctx: AppCtx,
+  user: SessionUser,
+  code: string,
+  input: { kind: 'text'; body: string } | { kind: 'template'; name: string; language: string; params: string[] },
+) {
+  const lead = await getLeadForUser(ctx, user, code);
+  const now = ctx.now();
+  if (input.kind === 'text' && !windowOpen(lead.last_inbound_at, now.getTime())) {
+    throw new HttpError(422, 'The 24-hour window is closed: send an approved template instead.');
+  }
+  const nowIso = now.toISOString();
+  let waId = '';
+  let status = 'sent';
+  let error = '';
+  if (whatsappConfigured(ctx.env)) {
+    try {
+      waId = await sendWhatsApp(ctx.env, lead.phone_e164.replace(/\D/g, ''), input);
+    } catch (e) {
+      status = 'failed';
+      error = (e as Error).message.slice(0, 300);
+    }
+  } else if (ctx.env.STORE_DRIVER !== 'memory') {
+    throw badRequest('WhatsApp is not configured (WHATSAPP_ACCESS_TOKEN / WHATSAPP_PHONE_NUMBER_ID)');
+  }
+  const body = input.kind === 'text' ? input.body : `📄 Template: ${input.name}${input.params.length ? ` (${input.params.join(', ')})` : ''}`;
+  const b = new Batch(ctx.store);
+  const msg = b.append('messages', {
+    wa_message_id: waId || newId('local_'),
+    lead_code: code,
+    direction: 'out',
+    type: input.kind === 'text' ? 'text' : 'template',
+    body,
+    status,
+    error,
+    sent_by: user.id,
+    created_at: nowIso,
+  });
+  if (status !== 'failed') b.update('leads', code, { last_outbound_at: nowIso, unread: 0, updated_at: nowIso });
+  await b.commit();
+  if (status === 'failed') throw new HttpError(502, error || 'WhatsApp send failed', { message: msg });
+  return msg;
+}
+
+export async function markChatRead(ctx: AppCtx, user: SessionUser, code: string): Promise<void> {
+  const lead = await getLeadForUser(ctx, user, code);
+  if (!lead.unread) return;
+  const b = new Batch(ctx.store);
+  b.update('leads', code, { unread: 0 });
+  await b.commit();
+}
+
+/** Inbox: leads with at least one message, newest conversation first, with last message preview. */
+export async function chatInbox(ctx: AppCtx, user: SessionUser) {
+  const { leads, messages } = await ctx.store.listMany(['leads', 'messages'] as const);
+  const last = new Map<string, (typeof messages)[number]>();
+  for (const m of messages) {
+    const cur = last.get(m.lead_code);
+    if (!cur || cur.created_at < m.created_at) last.set(m.lead_code, m);
+  }
+  const visible = leads.filter((l) => last.has(l.code) && (user.role === 'admin' || l.assigned_to === user.id || l.assigned_to === ''));
+  return visible
+    .map((l) => {
+      const m = last.get(l.code)!;
+      return {
+        code: l.code,
+        full_name: l.full_name,
+        phone_e164: l.phone_e164,
+        assigned_to: l.assigned_to,
+        unread: l.unread,
+        stage: l.stage,
+        last_inbound_at: l.last_inbound_at,
+        last: { body: m.body, direction: m.direction, type: m.type, status: m.status, created_at: m.created_at },
+      };
+    })
+    .sort((a, b) => (a.last.created_at < b.last.created_at ? 1 : -1));
+}

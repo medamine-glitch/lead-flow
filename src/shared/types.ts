@@ -19,7 +19,7 @@ export type PushSub = RowOf<'push_subs'>;
 
 export type Role = 'admin' | 'agent';
 export type LeadSource = 'whatsapp' | 'form' | 'manual';
-export type Attribution = 'code' | 'phone' | 'guessed' | 'form' | 'manual' | 'none';
+export type Attribution = 'code' | 'phone' | 'guessed' | 'ctwa' | 'form' | 'manual' | 'none';
 
 export interface PublicUser {
   id: string;

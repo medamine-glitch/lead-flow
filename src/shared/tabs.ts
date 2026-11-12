@@ -25,7 +25,8 @@ export const TABS = {
   },
   messages: {
     key: 'wa_message_id',
-    appendOnly: true,
+    // rows are appended; only `status`/`error` are updated by delivery receipts
+    appendOnly: false,
     cols: {
       wa_message_id: 's', lead_code: 's', direction: 's', type: 's', body: 's', media_ref: 'j',
       status: 's', sent_by: 's', error: 's', created_at: 'd',

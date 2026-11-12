@@ -7,6 +7,7 @@ import { HttpError } from './lib/http';
 import { authRoutes } from './routes/auth';
 import { leadRoutes } from './routes/leads';
 import { publicRoutes } from './routes/public';
+import { chatRoutes, webhookRoutes } from './routes/whatsapp';
 import { getStore } from './store';
 
 export function createApp() {
@@ -36,9 +37,13 @@ export function createApp() {
   app.get('/health', (c) => c.json({ ok: true }));
   app.route('/auth', authRoutes);
   app.route('/public', publicRoutes);
+  app.route('/webhooks', webhookRoutes);
 
   // Session-protected routers (each gets requireAuth on its own prefix so public routes stay public).
-  const secured: [string, Hono<HonoEnv>][] = [['/leads', leadRoutes]];
+  const secured: [string, Hono<HonoEnv>][] = [
+    ['/leads', leadRoutes],
+    ['/chats', chatRoutes],
+  ];
   for (const [prefix, r] of secured) {
     app.use(`${prefix}/*`, requireAuth);
     app.use(prefix, requireAuth);
