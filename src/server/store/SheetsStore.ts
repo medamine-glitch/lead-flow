@@ -15,7 +15,7 @@
 import { TABS, colLetter, columnsOf, keyOf, rowFromValues, toCell, type ColType, type RowOf, type TabName } from '../../shared/tabs';
 import { getAccessToken } from '../google/auth';
 import { SheetsClient, SheetsHttpError, cellData, type Cell } from '../google/sheets';
-import { TAB_TTL_MS, edgeDelete, edgeGet, edgePut, type RawTab } from './cache';
+import { TAB_TTL_MS, edgeDelete, edgeGet, edgePut, ttlFor, type RawTab } from './cache';
 import { enqueue, flush } from './retryQueue';
 import type { CommitResult, ReadOpts, Store, WriteOp } from './Store';
 
@@ -64,6 +64,11 @@ export class SheetsStore implements Store {
     this.now = opts.now ?? Date.now;
   }
 
+  /** 0 = no caching (scripts); otherwise config tabs get the longer TTL. */
+  private ttlOf(tab: TabName): number {
+    return this.ttl <= 0 ? 0 : ttlFor(tab, this.ttl);
+  }
+
   private k(tab: TabName): string {
     return `${this.id}/${tab}`;
   }
@@ -92,7 +97,7 @@ export class SheetsStore implements Store {
     const now = this.now();
     let need = [...new Set(tabs)].filter((t) => {
       const s = snapshots.get(this.k(t));
-      return fresh || !s || now - s.fetchedAt >= this.ttl;
+      return fresh || !s || now - s.fetchedAt >= this.ttlOf(t);
     });
     if (need.length === 0) return;
 
@@ -110,13 +115,23 @@ export class SheetsStore implements Store {
           const hits = await Promise.all(remaining.map((t) => edgeGet(this.id, t, this.now())));
           remaining = remaining.filter((t, i) => {
             const h = hits[i];
-            if (h && this.now() - h.fetchedAt < this.ttl) {
+            if (h && this.now() - h.fetchedAt < this.ttlOf(t)) {
               snapshots.set(this.k(t), this.build(t, h));
               return false;
             }
             return true;
           });
           if (remaining.length === 0) return;
+        }
+        if (!fresh) {
+          // piggyback: refresh other in-use tabs that are past half their TTL in the SAME request,
+          // so hot tabs expire together instead of costing one read each
+          const now2 = this.now();
+          for (const [k, s] of snapshots) {
+            if (!k.startsWith(`${this.id}/`)) continue;
+            const t = k.slice(this.id.length + 1) as TabName;
+            if (!remaining.includes(t) && !inflight.has(k) && now2 - s.fetchedAt >= this.ttlOf(t) / 2) remaining.push(t);
+          }
         }
         const res = await this.client.batchGet(remaining.map((t) => `'${t}'!A1:ZZ`));
         const fetchedAt = this.now();

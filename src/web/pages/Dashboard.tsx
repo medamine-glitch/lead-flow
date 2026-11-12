@@ -113,7 +113,7 @@ export default function Dashboard() {
                 <LineChart data={data.series}>
                   <CartesianGrid vertical={false} stroke="var(--chart-grid)" />
                   <XAxis dataKey="date" {...axis} tickFormatter={(d) => d.slice(5)} minTickGap={16} />
-                  <YAxis {...axis} width={48} tickFormatter={(v) => money(v, { compact: true })} />
+                  <YAxis {...axis} width={72} tickFormatter={(v) => money(v, { compact: true })} />
                   <Tooltip {...tooltipStyle} cursor={{ stroke: 'var(--chart-axis)' }} formatter={(v) => money(Number(v))} labelFormatter={(d) => dateOnly(String(d))} />
                   <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
                   <Line type="monotone" dataKey="revenue" name={t('stats.revenue')} stroke={S1} strokeWidth={2} dot={false} activeDot={{ r: 4 }} />

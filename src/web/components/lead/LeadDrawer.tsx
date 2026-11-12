@@ -234,7 +234,7 @@ function Situation({ detail }: { detail: LeadDetail }) {
 
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col items-start gap-1">
       <span className="text-[11px] text-muted-foreground">{label}</span>
       {children}
     </div>

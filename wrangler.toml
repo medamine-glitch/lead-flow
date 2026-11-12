@@ -8,6 +8,13 @@ compatibility_flags = ["nodejs_compat"]
 binding = "KV"
 id = "REPLACE_WITH_KV_NAMESPACE_ID"
 
+# Optional: free D1 database for WhatsApp click codes when you exceed ~900 clicks/day
+# (KV free tier = 1,000 writes/day). Create with: wrangler d1 create leadflow-clicks
+# [[d1_databases]]
+# binding = "CLICKS_DB"
+# database_name = "leadflow-clicks"
+# database_id = "REPLACE_WITH_D1_ID"
+
 [vars]
 APP_TIMEZONE = "Africa/Casablanca"
 DEFAULT_COUNTRY_CODE = "212"

@@ -1,5 +1,7 @@
 export interface Env {
   KV: KVNamespace;
+  /** optional D1 database for click codes (lifts the KV 1k writes/day cap) */
+  CLICKS_DB?: D1Database;
   ASSETS?: Fetcher;
 
   STORE_DRIVER?: 'sheets' | 'memory';

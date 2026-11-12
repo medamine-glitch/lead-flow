@@ -18,7 +18,7 @@ export async function refreshDailyStats(ctx: AppCtx, opts: { days?: number; all?
   const tz = settings.timezone;
   const now = ctx.now();
   const t = await ctx.store.listMany(['leads', 'call_logs', 'deals', 'payments', 'expenses', 'daily_stats'] as const);
-  const { counts } = await countClicks(ctx.env.KV);
+  const { counts } = await countClicks(ctx.env, now);
   const today = dayKey(now, tz);
   const yesterday = dayKey(addDays(now, -1), tz);
   const clickDays = new Set([today, yesterday]);

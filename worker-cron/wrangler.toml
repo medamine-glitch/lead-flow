@@ -15,6 +15,12 @@ crons = ["* * * * *"]
 binding = "KV"
 id = "REPLACE_WITH_KV_NAMESPACE_ID"
 
+# If the Pages project uses a CLICKS_DB D1 database, bind the same one here:
+# [[d1_databases]]
+# binding = "CLICKS_DB"
+# database_name = "leadflow-clicks"
+# database_id = "REPLACE_WITH_D1_ID"
+
 [vars]
 APP_TIMEZONE = "Africa/Casablanca"
 DEFAULT_COUNTRY_CODE = "212"

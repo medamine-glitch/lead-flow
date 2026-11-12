@@ -69,7 +69,7 @@ async function processInbound(ctx: AppCtx, m: InboundMessage): Promise<void> {
     let attribution: Attribution = 'none';
     let ctwaClid = '';
     const code = extractClickCode(m.text);
-    const click = code ? await getClick(ctx.env.KV, code) : null;
+    const click = code ? await getClick(ctx.env, code) : null;
     if (click) {
       tracking = click;
       attribution = 'code';
@@ -81,7 +81,7 @@ async function processInbound(ctx: AppCtx, m: InboundMessage): Promise<void> {
     } else if (known) {
       attribution = 'phone';
     } else {
-      const guess = await guessRecentClick(ctx.env.KV, now);
+      const guess = await guessRecentClick(ctx.env, now);
       if (guess) {
         tracking = guess;
         attribution = 'guessed';

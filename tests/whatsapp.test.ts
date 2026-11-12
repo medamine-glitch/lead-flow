@@ -80,7 +80,7 @@ describe('inbound messages', () => {
 
   it('click WITHOUT message: nothing on the board; message WITH code: lead + UTM + chat + notification', async () => {
     const { createClick } = await import('../src/server/services/clicks');
-    const click = await createClick(c.env.KV, { utm_campaign: 'ramadan', utm_source: 'facebook', ad_name: 'Video smile', fbclid: 'fb123' }, 'MA', new Date(), 'Africa/Casablanca');
+    const click = await createClick(c.env, { utm_campaign: 'ramadan', utm_source: 'facebook', ad_name: 'Video smile', fbclid: 'fb123' }, 'MA', new Date(), 'Africa/Casablanca');
     expect(await c.store.list('leads')).toHaveLength(0);
 
     await processWebhookPayload(c, payload('212612345678', `Hello! [#${click.code}]`, 'wamid.1'));

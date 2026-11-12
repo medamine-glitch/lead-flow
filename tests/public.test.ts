@@ -39,7 +39,7 @@ describe('POST /api/public/wa-click', () => {
     expect((await store.list('leads')).length).toBe(leadsBefore);
     const rec = JSON.parse((await kv.get(`click:${body.code}`)) as string);
     expect(rec.utm_campaign).toBe('ramadan');
-    const { counts } = await countClicks(kv as unknown as KVNamespace);
+    const { counts } = await countClicks({ KV: kv as unknown as KVNamespace });
     expect(Object.values(counts).reduce((a, b) => a + b, 0)).toBe(1);
   });
 
@@ -91,8 +91,8 @@ describe('guessRecentClick', () => {
     const now = new Date();
     const t = Math.floor(now.getTime() / 1000);
     await kv.put('click:AAAAA', JSON.stringify({ code: 'AAAAA', utm_campaign: 'x', ts: now.toISOString() }), { metadata: { d: '2025-01-01', c: 'x', t: t - 60 } });
-    expect((await guessRecentClick(kv as unknown as KVNamespace, now))?.code).toBe('AAAAA');
+    expect((await guessRecentClick({ KV: kv as unknown as KVNamespace }, now))?.code).toBe('AAAAA');
     await kv.put('click:BBBBB', JSON.stringify({ code: 'BBBBB' }), { metadata: { d: '2025-01-01', c: 'y', t: t - 30 } });
-    expect(await guessRecentClick(kv as unknown as KVNamespace, now)).toBeNull();
+    expect(await guessRecentClick({ KV: kv as unknown as KVNamespace }, now)).toBeNull();
   });
 });

@@ -68,7 +68,7 @@ publicRoutes.post('/wa-click', async (c) => {
   if (input.website) return c.json({ code: null, whatsappUrl: buildWhatsappUrl(number, settings.whatsapp_prefill, null) }); // honeypot
   const { website: _hp, ...tracking } = input;
   const country = c.req.header('cf-ipcountry') ?? (c.req.raw as { cf?: { country?: string } }).cf?.country ?? '';
-  const click = await createClick(c.env.KV, tracking, country, c.var.app.now(), settings.timezone);
+  const click = await createClick(c.env, tracking, country, c.var.app.now(), settings.timezone);
   return c.json({ code: click.code, whatsappUrl: buildWhatsappUrl(number, settings.whatsapp_prefill, click.code) });
 });
 

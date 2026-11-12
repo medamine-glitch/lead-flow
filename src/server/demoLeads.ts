@@ -66,7 +66,7 @@ export function seedDemoLeads(b: Batch, now: Date): void {
       const spend = Math.round((c.budget / 30) * (0.7 + r() * 0.6));
       expenses.push({ id: `e_${d}_${c.id}`, category: 'ads', amount: spend, campaign: c.utm, date: dayKey(new Date(dayStart), tz), note: `${c.platform} daily spend`, user_id: 'u_admin', created_at: iso(dayStart) });
       const k = statId(dayKey(new Date(dayStart), tz), c.utm);
-      clicks[k] = Math.round(spend / (6 + r() * 4));
+      clicks[k] = Math.round(spend / (45 + r() * 25)); // ~25-40% click-to-message, typical for WhatsApp ads
     }
     const n = d === 0 ? 3 : 1 + Math.floor(r() * 3);
     for (let i = 0; i < n; i++) {

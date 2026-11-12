@@ -17,6 +17,13 @@ export interface RawTab {
 }
 
 export const TAB_TTL_MS = 12_000;
+/** Rarely-changing tabs: longer TTL (writes still patch the local snapshot instantly). */
+export const SLOW_TAB_TTL_MS = 60_000;
+export const SLOW_TABS = new Set(['users', 'settings', 'stages', 'outcomes', 'campaigns', 'push_subs']);
+
+export function ttlFor(tab: string, base = TAB_TTL_MS): number {
+  return SLOW_TABS.has(tab) ? Math.max(base, SLOW_TAB_TTL_MS) : base;
+}
 
 const CACHE_HOST = 'https://leadflow-cache.internal';
 
@@ -39,7 +46,7 @@ export async function edgeGet(sheetId: string, tab: string, now = Date.now()): P
     const res = await c.match(cacheUrl(sheetId, tab));
     if (!res) return null;
     const raw = (await res.json()) as RawTab;
-    return now - raw.fetchedAt < TAB_TTL_MS ? raw : null;
+    return now - raw.fetchedAt < ttlFor(tab) ? raw : null;
   } catch {
     return null;
   }
@@ -51,7 +58,7 @@ export async function edgePut(sheetId: string, tab: string, raw: RawTab): Promis
   try {
     await c.put(
       cacheUrl(sheetId, tab),
-      new Response(JSON.stringify(raw), { headers: { 'content-type': 'application/json', 'cache-control': `max-age=${Math.ceil(TAB_TTL_MS / 1000)}` } }),
+      new Response(JSON.stringify(raw), { headers: { 'content-type': 'application/json', 'cache-control': `max-age=${Math.ceil(ttlFor(tab) / 1000)}` } }),
     );
   } catch {
     /* cache is best effort */
