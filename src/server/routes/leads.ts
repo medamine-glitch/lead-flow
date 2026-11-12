@@ -4,8 +4,10 @@ import { HttpError } from '../lib/http';
 import { Batch } from '../store/Store';
 import { addNote, canAccess, ingestLead, leadDetail, leadsToCsv, listLeadCards, toCard, updateLead } from '../services/leads';
 import { dispatchPushes } from '../services/push';
+import { callRoutes } from './calls';
 
 export const leadRoutes = router();
+leadRoutes.route('/', callRoutes);
 
 leadRoutes.get('/', async (c) => {
   const cards = await listLeadCards(c.var.app, c.var.user, { archived: c.req.query('archived') === '1' });

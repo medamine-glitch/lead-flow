@@ -10,7 +10,7 @@ import { useUpdateLead } from '@/hooks/useLeads';
 import { api, ApiError } from '@/lib/api';
 import { useI18n } from '@/lib/i18n';
 
-type MiniLead = Pick<LeadCard, 'code' | 'full_name' | 'stage' | 'updated_at' | 'deal_value' | 'service_interest'> & Partial<LeadCard>;
+type MiniLead = Pick<LeadCard, 'code' | 'full_name' | 'stage' | 'updated_at'> & Partial<LeadCard>;
 
 interface Ctx {
   /** Change stage; Lost asks for a reason, Won opens the "create deal" dialog. */

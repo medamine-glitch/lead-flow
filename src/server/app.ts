@@ -5,6 +5,7 @@ import type { HonoEnv } from './hono';
 import { requireAuth } from './hono';
 import { HttpError } from './lib/http';
 import { authRoutes } from './routes/auth';
+import { dealRoutes } from './routes/calls';
 import { leadRoutes } from './routes/leads';
 import { publicRoutes } from './routes/public';
 import { chatRoutes, webhookRoutes } from './routes/whatsapp';
@@ -43,6 +44,7 @@ export function createApp() {
   const secured: [string, Hono<HonoEnv>][] = [
     ['/leads', leadRoutes],
     ['/chats', chatRoutes],
+    ['/deals', dealRoutes],
   ];
   for (const [prefix, r] of secured) {
     app.use(`${prefix}/*`, requireAuth);
