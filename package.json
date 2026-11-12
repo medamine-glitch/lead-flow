@@ -19,7 +19,8 @@
     "bench:pbkdf2": "tsx scripts/bench-pbkdf2.ts",
     "icons": "node scripts/make-icons.mjs",
     "deploy": "npm run build && wrangler pages deploy dist",
-    "deploy:cron": "wrangler deploy --config worker-cron/wrangler.toml"
+    "deploy:cron": "wrangler deploy --config worker-cron/wrangler.toml",
+    "vapid": "tsx scripts/vapid.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.1.0",

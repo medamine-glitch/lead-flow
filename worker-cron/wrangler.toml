@@ -1,0 +1,27 @@
+# Separate Worker for scheduled jobs (Pages Functions cannot run Cron Triggers).
+# Deploy: npm run deploy:cron   (run from the repo root)
+name = "leadflow-cron"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+
+[triggers]
+# One trigger, every minute; the code decides what to run (flush every min, reminders every 5, stats every 30).
+crons = ["* * * * *"]
+
+# SAME KV namespace as the Pages project
+[[kv_namespaces]]
+binding = "KV"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"
+
+[vars]
+APP_TIMEZONE = "Africa/Casablanca"
+DEFAULT_COUNTRY_CODE = "212"
+STORE_DRIVER = "sheets"
+WHATSAPP_GRAPH_VERSION = "v21.0"
+
+# Secrets (wrangler secret put NAME --config worker-cron/wrangler.toml):
+# GOOGLE_SERVICE_ACCOUNT_EMAIL, GOOGLE_PRIVATE_KEY, GOOGLE_SHEET_ID, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY,
+# VAPID_SUBJECT, CRON_SECRET, WHATSAPP_ACCESS_TOKEN, WHATSAPP_PHONE_NUMBER_ID, SESSION_SECRET,
+# PUBLIC_API_KEY_SALT, META_PIXEL_ID, META_CAPI_TOKEN
