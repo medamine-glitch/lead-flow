@@ -6,6 +6,7 @@ import { requireAuth } from './hono';
 import { HttpError } from './lib/http';
 import { authRoutes } from './routes/auth';
 import { leadRoutes } from './routes/leads';
+import { publicRoutes } from './routes/public';
 import { getStore } from './store';
 
 export function createApp() {
@@ -34,6 +35,7 @@ export function createApp() {
 
   app.get('/health', (c) => c.json({ ok: true }));
   app.route('/auth', authRoutes);
+  app.route('/public', publicRoutes);
 
   // Session-protected routers (each gets requireAuth on its own prefix so public routes stay public).
   const secured: [string, Hono<HonoEnv>][] = [['/leads', leadRoutes]];

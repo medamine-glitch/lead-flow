@@ -33,12 +33,12 @@ export const publicLeadSchema = trackingSchema.extend({
   city: optStr(80),
   service_interest: optStr(200),
   message: optStr(1000),
-  /** honeypot: must stay empty */
-  website: z.string().max(0).optional().default(''),
+  /** honeypot: real visitors never fill it (hidden field); bots get a fake success */
+  website: z.string().max(1000).optional().default(''),
 });
 
 export const waClickSchema = trackingSchema.extend({
-  website: z.string().max(0).optional().default(''),
+  website: z.string().max(1000).optional().default(''),
 });
 
 export const manualLeadSchema = z.object({
