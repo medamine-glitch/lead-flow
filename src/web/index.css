@@ -1,0 +1,73 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 210 20% 98%;
+    --foreground: 222 25% 12%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 25% 12%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 25% 12%;
+    --primary: 161 94% 30%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 210 20% 94%;
+    --secondary-foreground: 222 25% 18%;
+    --muted: 210 20% 95%;
+    --muted-foreground: 215 14% 45%;
+    --accent: 152 60% 94%;
+    --accent-foreground: 161 94% 22%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 100%;
+    --warning: 38 92% 50%;
+    --border: 214 20% 90%;
+    --input: 214 20% 88%;
+    --ring: 161 94% 30%;
+    --radius: 1rem;
+  }
+  .dark {
+    --background: 222 24% 7%;
+    --foreground: 210 20% 96%;
+    --card: 222 20% 10%;
+    --card-foreground: 210 20% 96%;
+    --popover: 222 20% 11%;
+    --popover-foreground: 210 20% 96%;
+    --primary: 158 64% 45%;
+    --primary-foreground: 222 30% 8%;
+    --secondary: 222 16% 16%;
+    --secondary-foreground: 210 20% 92%;
+    --muted: 222 16% 15%;
+    --muted-foreground: 215 14% 62%;
+    --accent: 160 40% 15%;
+    --accent-foreground: 152 60% 75%;
+    --destructive: 0 63% 52%;
+    --destructive-foreground: 0 0% 100%;
+    --warning: 38 92% 55%;
+    --border: 222 14% 18%;
+    --input: 222 14% 22%;
+    --ring: 158 64% 45%;
+  }
+  * {
+    @apply border-border;
+  }
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: 'cv11', 'ss01';
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer utilities {
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .scrollbar-thin {
+    scrollbar-width: thin;
+  }
+}

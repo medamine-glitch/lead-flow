@@ -1,0 +1,43 @@
+export interface Env {
+  KV: KVNamespace;
+  ASSETS?: Fetcher;
+
+  STORE_DRIVER?: 'sheets' | 'memory';
+  APP_TIMEZONE?: string;
+  DEFAULT_COUNTRY_CODE?: string;
+  PUBLIC_CORS_ORIGINS?: string;
+  WHATSAPP_GRAPH_VERSION?: string;
+  WHATSAPP_DISPLAY_NUMBER?: string;
+
+  PUBLIC_API_KEY_SALT: string;
+  SESSION_SECRET: string;
+  CRON_SECRET: string;
+
+  WHATSAPP_VERIFY_TOKEN?: string;
+  WHATSAPP_APP_SECRET?: string;
+  WHATSAPP_ACCESS_TOKEN?: string;
+  WHATSAPP_PHONE_NUMBER_ID?: string;
+  WHATSAPP_BUSINESS_ACCOUNT_ID?: string;
+
+  GOOGLE_SERVICE_ACCOUNT_EMAIL?: string;
+  GOOGLE_PRIVATE_KEY?: string;
+  GOOGLE_SHEET_ID?: string;
+
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_SUBJECT?: string;
+
+  META_PIXEL_ID?: string;
+  META_CAPI_TOKEN?: string;
+
+  /** PBKDF2 iterations for NEW hashes (existing hashes carry their own count). */
+  PBKDF2_ITERATIONS?: string;
+}
+
+export interface SessionUser {
+  id: string;
+  role: 'admin' | 'agent';
+  name: string;
+  email: string;
+  sv: number; // session version (bump to revoke)
+}

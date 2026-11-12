@@ -1,0 +1,25 @@
+# Cloudflare Pages project (static assets in dist + Functions in /functions)
+name = "leadflow"
+pages_build_output_dir = "dist"
+compatibility_date = "2025-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+[[kv_namespaces]]
+binding = "KV"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"
+
+[vars]
+APP_TIMEZONE = "Africa/Casablanca"
+DEFAULT_COUNTRY_CODE = "212"
+# "sheets" in production, "memory" for local demo without Google credentials
+STORE_DRIVER = "sheets"
+# Comma separated origins allowed to call /api/public/* (your website)
+PUBLIC_CORS_ORIGINS = "https://www.example.com"
+WHATSAPP_GRAPH_VERSION = "v21.0"
+
+# Secrets (set with: wrangler pages secret put NAME --project-name leadflow)
+# PUBLIC_API_KEY_SALT, SESSION_SECRET, WHATSAPP_VERIFY_TOKEN, WHATSAPP_APP_SECRET,
+# WHATSAPP_ACCESS_TOKEN, WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_BUSINESS_ACCOUNT_ID,
+# GOOGLE_SERVICE_ACCOUNT_EMAIL, GOOGLE_PRIVATE_KEY, GOOGLE_SHEET_ID,
+# VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT, CRON_SECRET,
+# META_PIXEL_ID (optional), META_CAPI_TOKEN (optional)

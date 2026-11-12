@@ -1,0 +1,49 @@
+import { Hono } from 'hono';
+import { ZodError } from 'zod';
+import type { AppCtx } from './context';
+import type { HonoEnv } from './hono';
+import { requireAuth } from './hono';
+import { HttpError } from './lib/http';
+import { authRoutes } from './routes/auth';
+import { getStore } from './store';
+
+export function createApp() {
+  const app = new Hono<HonoEnv>().basePath('/api');
+
+  // Inject the per-request context (store + clock + waitUntil).
+  app.use('*', async (c, next) => {
+    const store = await getStore(c.env);
+    let waitUntil: AppCtx['waitUntil'];
+    try {
+      const ec = c.executionCtx;
+      waitUntil = (p) => ec.waitUntil(p);
+    } catch {
+      waitUntil = (p) => void p.catch(() => {});
+    }
+    c.set('app', { env: c.env, store, now: () => new Date(), waitUntil });
+    await next();
+  });
+
+  app.onError((err, c) => {
+    if (err instanceof HttpError) return c.json({ error: err.message, details: err.details }, err.status);
+    if (err instanceof ZodError) return c.json({ error: 'validation failed', details: err.flatten() }, 400);
+    console.error('unhandled', err instanceof Error ? err.message : 'unknown');
+    return c.json({ error: 'internal error' }, 500);
+  });
+
+  app.get('/health', (c) => c.json({ ok: true }));
+  app.route('/auth', authRoutes);
+
+  // Session-protected routers (each gets requireAuth on its own prefix so public routes stay public).
+  const secured: [string, Hono<HonoEnv>][] = [];
+  for (const [prefix, r] of secured) {
+    app.use(`${prefix}/*`, requireAuth);
+    app.use(prefix, requireAuth);
+    app.route(prefix, r);
+  }
+
+  return app;
+}
+
+const app = createApp();
+export default app;

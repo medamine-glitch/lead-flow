@@ -1,0 +1,93 @@
+import { lazy, Suspense, useEffect } from 'react';
+import { Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { AppShell } from '@/components/AppShell';
+import { Skeleton } from '@/components/ui/misc';
+import { useBootQuery } from '@/hooks/useBoot';
+import { configureFormat } from '@/lib/format';
+import { useI18n } from '@/lib/i18n';
+import Login from '@/pages/Login';
+
+const Board = lazy(() => import('@/pages/Board'));
+const ListView = lazy(() => import('@/pages/ListView'));
+const Today = lazy(() => import('@/pages/Today'));
+const Chats = lazy(() => import('@/pages/Chats'));
+const Dashboard = lazy(() => import('@/pages/Dashboard'));
+const Finance = lazy(() => import('@/pages/Finance'));
+const Campaigns = lazy(() => import('@/pages/Campaigns'));
+const Team = lazy(() => import('@/pages/Team'));
+const SettingsPage = lazy(() => import('@/pages/Settings'));
+
+function PageFallback() {
+  return (
+    <div className="flex flex-col gap-3">
+      <Skeleton className="h-8 w-48" />
+      <Skeleton className="h-32 w-full" />
+      <Skeleton className="h-32 w-full" />
+    </div>
+  );
+}
+
+function Protected({ admin, children }: { admin?: boolean; children: React.ReactNode }) {
+  const { data } = useBootQuery();
+  if (admin && data?.user.role !== 'admin') return <Navigate to="/today" replace />;
+  return <Suspense fallback={<PageFallback />}>{children}</Suspense>;
+}
+
+export default function App() {
+  const { data, isLoading, isError } = useBootQuery();
+  const { locale } = useI18n();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+
+  useEffect(() => {
+    if (data) configureFormat({ tz: data.settings.timezone, currency: data.settings.currency, locale });
+  }, [data, locale]);
+
+  useEffect(() => {
+    const onUnauth = () => {
+      qc.setQueryData(['me'], null);
+      navigate('/login');
+    };
+    window.addEventListener('lf:unauthorized', onUnauth);
+    return () => window.removeEventListener('lf:unauthorized', onUnauth);
+  }, [navigate, qc]);
+
+  if (isLoading) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center">
+        <img src="/icons/icon.svg" alt="" className="size-12 animate-pulse rounded-2xl" />
+      </div>
+    );
+  }
+
+  const authed = !!data && !isError;
+  if (!authed) {
+    return (
+      <Routes>
+        <Route path="/login" element={<Login />} />
+        <Route path="*" element={<Navigate to="/login" replace />} />
+      </Routes>
+    );
+  }
+
+  const home = data.user.role === 'admin' ? '/board' : '/today';
+  return (
+    <Routes>
+      <Route path="/login" element={<Navigate to={home} replace />} />
+      <Route element={<AppShell />}>
+        <Route index element={<Navigate to={home} replace />} />
+        <Route path="/board" element={<Protected><Board /></Protected>} />
+        <Route path="/list" element={<Protected><ListView /></Protected>} />
+        <Route path="/today" element={<Protected><Today /></Protected>} />
+        <Route path="/chats" element={<Protected><Chats /></Protected>} />
+        <Route path="/dashboard" element={<Protected admin><Dashboard /></Protected>} />
+        <Route path="/finance" element={<Protected admin><Finance /></Protected>} />
+        <Route path="/campaigns" element={<Protected admin><Campaigns /></Protected>} />
+        <Route path="/team" element={<Protected admin><Team /></Protected>} />
+        <Route path="/settings" element={<Protected admin><SettingsPage /></Protected>} />
+        <Route path="*" element={<Navigate to={home} replace />} />
+      </Route>
+    </Routes>
+  );
+}
