@@ -49,6 +49,15 @@ export class Batch {
 
   update<T extends TabName>(tab: T, key: string, patch: Partial<RowOf<T>>): void {
     if (TABS[tab].appendOnly) throw new Error(`tab ${tab} is append-only`);
+    // row appended in this same batch: fold the patch into the append
+    const k = TABS[tab].key;
+    const pendingAppend = this.ops.find((o) => o.op === 'append' && o.tab === tab && o.row[k] === key) as
+      | Extract<WriteOp, { op: 'append' }>
+      | undefined;
+    if (pendingAppend) {
+      Object.assign(pendingAppend.row, patch);
+      return;
+    }
     // merge consecutive updates of the same row
     const existing = this.ops.find((o) => o.op === 'update' && o.tab === tab && o.key === key) as
       | Extract<WriteOp, { op: 'update' }>
