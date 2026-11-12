@@ -6,6 +6,7 @@ import { requireAuth } from './hono';
 import { HttpError } from './lib/http';
 import { authRoutes } from './routes/auth';
 import { dealRoutes } from './routes/calls';
+import { campaignRoutes, dashboardRoutes, expenseRoutes, financeRoutes, paymentRoutes } from './routes/finance';
 import { leadRoutes } from './routes/leads';
 import { internalRoutes, notificationRoutes, pushRoutes, reminderRoutes, statsAdminRoutes, todayRoutes } from './routes/reminders';
 import { publicRoutes } from './routes/public';
@@ -52,6 +53,11 @@ export function createApp() {
     ['/notifications', notificationRoutes],
     ['/push', pushRoutes],
     ['/stats', statsAdminRoutes],
+    ['/finance', financeRoutes],
+    ['/payments', paymentRoutes],
+    ['/expenses', expenseRoutes],
+    ['/campaigns', campaignRoutes],
+    ['/dashboard', dashboardRoutes],
   ];
   for (const [prefix, r] of secured) {
     app.use(`${prefix}/*`, requireAuth);
