@@ -10,6 +10,7 @@ import { publicApiKey } from '../lib/publicKey';
 import { whatsappConfigured } from '../lib/whatsappApi';
 import { Batch } from '../store/Store';
 import { capiConfigured, sendCapi } from '../services/capi';
+import { metaAdsConfigured, syncMetaAdSpend } from '../services/metaAds';
 import { upsertSetting } from '../services/leads';
 import { pendingCount } from '../store/retryQueue';
 import { createUser, listAllUsers, updateUser } from '../services/users';
@@ -86,6 +87,7 @@ settingsRoutes.get('/', async (c) => {
       whatsapp: { configured: whatsappConfigured(env), webhookUrl: `${origin}/api/webhooks/whatsapp`, verifyTokenSet: !!env.WHATSAPP_VERIFY_TOKEN, appSecretSet: !!env.WHATSAPP_APP_SECRET },
       push: { configured: !!(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY) },
       capi: { configured: capiConfigured(env), enabled: settings.capi_enabled },
+      metaAds: { configured: metaAdsConfigured(env), accountId: env.META_ADS_ACCOUNT_ID ?? '' },
       retryQueue: await pendingCount(env.KV).catch(() => -1),
     },
   });
@@ -139,6 +141,19 @@ settingsRoutes.post('/capi-test', async (c) => {
   const lead = (await app.store.list('leads')).find((l) => l.fbc || l.fbp || l.ctwa_clid) ?? (await app.store.list('leads'))[0];
   if (!lead) throw badRequest('no lead to test with');
   return c.json({ ok: await sendCapi(app, lead, 'Contact') });
+});
+
+/** Pull Meta Ads spend now (default: last 7 days) and refresh the dashboard stats. */
+settingsRoutes.post('/meta-ads-sync', async (c) => {
+  const app = c.var.app;
+  if (!metaAdsConfigured(app.env)) throw badRequest('Meta Ads not configured: set META_ADS_ACCOUNT_ID and META_ADS_TOKEN');
+  const { days } = await json(c, z.object({ days: z.number().int().min(1).max(90).default(7) }));
+  const result = await syncMetaAdSpend(app, { days });
+  if (result.written) {
+    const { refreshDailyStats } = await import('../services/stats');
+    await refreshDailyStats(app, { days: days + 1 });
+  }
+  return c.json(result);
 });
 
 /** Backup: every tab as JSON (1 batchGet). The UI turns it into CSV files; xlsx = Google export link. */

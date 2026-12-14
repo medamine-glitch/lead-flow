@@ -4,6 +4,7 @@
  *
  *  every minute : flush the write retry queue + the webhook replay queue (cheap KV reads when empty)
  *  every 5 min  : reminders -> notifications/push, uncalled-new escalation, daily morning summary
+ *  every hour   : Meta Ads spend sync (minute 20, only when configured)
  *  every 30 min : aggregate daily_stats (clicks from KV + leads/calls/deals/payments/expenses)
  */
 import { addMinutes, dayKey, parseHM, zonedParts } from '../shared/time';
@@ -14,7 +15,7 @@ import { notify, type PushJob } from './services/notify';
 import { sendPushes } from './services/push';
 import { flushWebhookQueue } from './services/whatsapp';
 
-export type CronTask = 'flush' | 'reminders' | 'stats' | 'all';
+export type CronTask = 'flush' | 'reminders' | 'stats' | 'ads' | 'all';
 
 export interface CronReport {
   flushed?: number;
@@ -23,6 +24,7 @@ export interface CronReport {
   escalated?: number;
   summaries?: number;
   stats?: number;
+  adSpend?: number;
   errors: string[];
 }
 
@@ -30,6 +32,7 @@ export function tasksForMinute(date: Date): CronTask[] {
   const m = date.getUTCMinutes();
   const t: CronTask[] = ['flush'];
   if (m % 5 === 0) t.push('reminders');
+  if (m === 20) t.push('ads');
   if (m % 30 === 0) t.push('stats');
   return t;
 }
@@ -59,6 +62,12 @@ export async function runCron(ctx: AppCtx, tasks: CronTask[]): Promise<CronRepor
     });
     await step('summary', async () => {
       report.summaries = await dailySummary(ctx);
+    });
+  }
+  if (all || tasks.includes('ads')) {
+    await step('ads', async () => {
+      const { metaAdsConfigured, syncMetaAdSpend } = await import('./services/metaAds');
+      if (metaAdsConfigured(ctx.env)) report.adSpend = (await syncMetaAdSpend(ctx)).written;
     });
   }
   if (all || tasks.includes('stats')) {

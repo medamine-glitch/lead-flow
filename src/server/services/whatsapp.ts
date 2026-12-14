@@ -12,6 +12,7 @@ import { getClick, guessRecentClick } from './clicks';
 import { getLeadForUser, ingestLead } from './leads';
 import { notify, type PushJob } from './notify';
 import { dispatchPushes } from './push';
+import { campaignForAd } from './metaAds';
 
 /** A message from a known lead counts as a new "returned lead" event only after this much silence. */
 const RETURN_AFTER_MS = 7 * 86_400_000;
@@ -75,7 +76,7 @@ async function processInbound(ctx: AppCtx, m: InboundMessage): Promise<void> {
       attribution = 'code';
     } else if (m.referral) {
       // Click-to-WhatsApp ad: Meta tells us which ad
-      tracking = { utm_source: 'facebook', utm_medium: 'ctwa', ad_name: m.referral.headline ?? '', campaign: m.referral.source_id ?? '', landing_page: m.referral.source_url ?? '' };
+      tracking = { utm_source: 'facebook', utm_medium: 'ctwa', ad_name: m.referral.headline ?? '', campaign: await campaignForAd(ctx.env, m.referral.source_id ?? ''), landing_page: m.referral.source_url ?? '' };
       attribution = 'ctwa';
       ctwaClid = m.referral.ctwa_clid ?? '';
     } else if (known) {

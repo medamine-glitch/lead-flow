@@ -160,6 +160,9 @@ npx wrangler pages secret put VAPID_SUBJECT $P             # mailto:you@example.
 # optional (Meta Conversions API)
 npx wrangler pages secret put META_PIXEL_ID $P
 npx wrangler pages secret put META_CAPI_TOKEN $P
+# optional (Meta Ads spend sync)
+npx wrangler pages secret put META_ADS_ACCOUNT_ID $P
+npx wrangler pages secret put META_ADS_TOKEN $P
 npm run deploy                                             # redeploy so the secrets are picked up
 ```
 
@@ -212,6 +215,14 @@ Each user then taps **bell → Enable push notifications** on each device. On iP
 
 Media (images, audio, documents) is never stored in Sheets. The CRM keeps the media id and streams the file from Meta on
 demand (`/api/chats/media/:id`, access-checked).
+
+**Optional Meta Ads spend sync**: set `META_ADS_ACCOUNT_ID` (Ads Manager → account dropdown, e.g. `act_123…`) and
+`META_ADS_TOKEN` (a System user token with `ads_read` on that ad account; if your WhatsApp system-user token already has
+`ads_read` you can omit it). The cron imports daily spend per campaign into Expenses (category `ads`, note `meta-sync`)
+every hour for the last 3 days, writing only deltas, so it is idempotent and keeps an audit trail. *Settings →
+Integrations → Sync last 30 days now* backfills. Spend is keyed by Meta campaign name (or a CRM campaign whose
+`utm_campaign` equals the Meta campaign name/id), and Click-to-WhatsApp leads are mapped from their ad id to the same key.
+If the ad account currency differs from the CRM currency, set `META_SPEND_FX_RATE`.
 
 **Optional Conversions API**: set `META_PIXEL_ID` + `META_CAPI_TOKEN` (Events Manager → your dataset → *Settings →
 Conversions API → Generate access token*), then enable it in *Settings → Integrations*. Sends `Contact` when a new lead

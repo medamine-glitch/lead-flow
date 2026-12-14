@@ -7,3 +7,7 @@ dist
 test-results
 playwright-report
 service-account*.json
+
+# Google service-account key (never commit)
+google-key.json
+*.json.key

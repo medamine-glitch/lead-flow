@@ -24,6 +24,7 @@ interface SettingsData {
     whatsapp: { configured: boolean; webhookUrl: string; verifyTokenSet: boolean; appSecretSet: boolean };
     push: { configured: boolean };
     capi: { configured: boolean; enabled: boolean };
+    metaAds: { configured: boolean; accountId: string };
     retryQueue: number;
   };
 }
@@ -291,6 +292,17 @@ function Integrations({ data }: { data: SettingsData }) {
         </Status>
         <Status ok={i.push.configured} label="Web Push (VAPID)">
           <Button size="sm" variant="outline" className="mt-1" onClick={() => api('/push/test', { method: 'POST' }).then((r) => toast.info(`Sent to ${(r as { sent: number }).sent} device(s)`))}>Send test push to me</Button>
+        </Status>
+        <Status ok={i.metaAds.configured} label="Meta Ads spend sync">
+          <p className="text-xs text-muted-foreground">Imports daily spend for each Facebook/Instagram campaign into Expenses (category “ads”) every hour, so cost per lead and ROAS are automatic.</p>
+          {i.metaAds.configured ? (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <span className="text-xs text-muted-foreground">Ad account <code className="rounded bg-muted px-1">{i.metaAds.accountId}</code></span>
+              <Button size="sm" variant="outline" onClick={() => api<{ rows: number; written: number }>('/settings/meta-ads-sync', { method: 'POST', body: { days: 30 } }).then((r) => toast.success(`Synced: ${r.rows} Meta rows, ${r.written} expense change(s)`)).catch((e: Error) => toast.error(e.message))}>Sync last 30 days now</Button>
+            </div>
+          ) : (
+            <p className="text-xs text-destructive">Set META_ADS_ACCOUNT_ID and META_ADS_TOKEN (ads_read) to enable.</p>
+          )}
         </Status>
         <Status ok={i.capi.configured} label="Meta Conversions API (optional)">
           <p className="text-xs text-muted-foreground">Sends “Contact” when a new WhatsApp lead writes, and “Purchase” when a deal is won, with hashed phone + fbp/fbc so Meta optimises for real conversations.</p>

@@ -32,6 +32,12 @@ export interface Env {
   META_PIXEL_ID?: string;
   META_CAPI_TOKEN?: string;
 
+  /** Meta Ads spend sync: ad account id (act_123... or 123...) + token with ads_read (falls back to WHATSAPP_ACCESS_TOKEN). */
+  META_ADS_ACCOUNT_ID?: string;
+  META_ADS_TOKEN?: string;
+  /** Multiply Meta spend by this to convert the ad account currency to the CRM currency (default 1). */
+  META_SPEND_FX_RATE?: string;
+
   /** PBKDF2 iterations for NEW hashes (existing hashes carry their own count). */
   PBKDF2_ITERATIONS?: string;
 }
