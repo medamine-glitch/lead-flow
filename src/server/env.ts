@@ -8,6 +8,8 @@ export interface Env {
   APP_TIMEZONE?: string;
   DEFAULT_COUNTRY_CODE?: string;
   PUBLIC_CORS_ORIGINS?: string;
+  /** Public base URL when served behind a proxy/tunnel (e.g. https://xxxx.trycloudflare.com). Optional. */
+  PUBLIC_URL?: string;
   WHATSAPP_GRAPH_VERSION?: string;
   WHATSAPP_DISPLAY_NUMBER?: string;
 

@@ -11,3 +11,8 @@ service-account*.json
 # Google service-account key (never commit)
 google-key.json
 *.json.key
+
+# deploy/START-SHARE (local sharing): tools, generated run folder, secrets, local state
+deploy/out/
+deploy/secrets/
+deploy/data/

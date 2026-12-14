@@ -7,7 +7,9 @@ import { SheetsStore } from '../src/server/store/SheetsStore';
 
 export function loadVars(): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const file of ['.dev.vars', '.env']) {
+  // LF_VARS_FILE points at a specific config (e.g. deploy/secrets/share.vars used by deploy/START-SHARE).
+  const files = process.env.LF_VARS_FILE ? [process.env.LF_VARS_FILE] : ['.dev.vars', '.env'];
+  for (const file of files) {
     if (!existsSync(file)) continue;
     const text = readFileSync(file, 'utf8');
     const re = /^\s*([A-Z0-9_]+)\s*=\s*("(?:[^"\\]|\\.)*"|'[^']*'|[^\n]*)\s*$/gm;

@@ -49,8 +49,8 @@ export default function Chats() {
   };
 
   return (
-    <div className="grid h-[calc(100dvh-9.5rem)] gap-3 lg:h-[calc(100dvh-6rem)] lg:grid-cols-[340px_1fr]">
-      <section className={cn('flex min-h-0 flex-col gap-2', selected && 'hidden lg:flex')}>
+    <div className="grid h-[calc(100dvh-9.5rem)] grid-cols-1 gap-3 lg:h-[calc(100dvh-6rem)] lg:grid-cols-[340px_1fr]">
+      <section className={cn('flex min-h-0 min-w-0 flex-col gap-2', selected && 'hidden lg:flex')}>
         <h1 className="text-xl font-semibold">{t('chat.inbox')}</h1>
         <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('common.search')} aria-label="Search chats" />
         <div className="flex gap-1">
@@ -84,7 +84,7 @@ export default function Chats() {
         </div>
       </section>
 
-      <section className={cn('flex min-h-0 flex-col gap-2', !selected && 'hidden lg:flex')}>
+      <section className={cn('flex min-h-0 min-w-0 flex-col gap-2', !selected && 'hidden lg:flex')}>
         {current ? (
           <>
             <header className="flex items-center gap-2">

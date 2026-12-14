@@ -31,6 +31,16 @@ const meta2 = await client.metadata();
 const ids = new Map(meta2.sheets.map((s) => [s.properties.title, s.properties.sheetId]));
 
 const headerRows = await client.batchGet(TAB_NAMES.map((t) => `'${t}'!A1:${colLetter(60)}1`));
+// Safety: never mix LeadFlow columns into a tab that already holds someone else's data with the same name.
+const foreign = TAB_NAMES.filter((t, i) => {
+  const current = (headerRows[i]?.values?.[0] ?? []).map(String).filter(Boolean);
+  return current.length > 0 && current.some((c) => !columnsOf(t).includes(c));
+});
+if (foreign.length) {
+  console.error(`These tabs already exist with columns LeadFlow does not know: ${foreign.join(', ')}.`);
+  console.error('Rename those tabs (or use a new, empty spreadsheet for the CRM) and run again. Nothing was changed.');
+  process.exit(1);
+}
 const requests: unknown[] = [];
 TAB_NAMES.forEach((t, i) => {
   const current = (headerRows[i]?.values?.[0] ?? []).map(String);
@@ -55,9 +65,14 @@ TAB_NAMES.forEach((t, i) => {
   });
   requests.push({ updateSheetProperties: { properties: { sheetId, gridProperties: { frozenRowCount: 1 } }, fields: 'gridProperties.frozenRowCount' } });
 });
-// remove the default empty "Sheet1" if present and unused
-const sheet1 = ids.get('Sheet1') ?? ids.get('Feuille 1');
-if (sheet1 !== undefined) requests.push({ deleteSheet: { sheetId: sheet1 } });
+// remove the default "Sheet1" only when it is completely empty (it may hold the owner's own data)
+for (const name of ['Sheet1', 'Feuille 1']) {
+  const id = ids.get(name);
+  if (id === undefined) continue;
+  const cells = await client.get(`'${name}'!A1:Z50`);
+  if (cells.every((row) => row.every((v) => v === '' || v === null || v === undefined))) requests.push({ deleteSheet: { sheetId: id } });
+  else console.log(`Keeping '${name}': it contains data (LeadFlow does not use it).`);
+}
 await client.batchUpdate(requests);
 console.log('Headers OK');
 

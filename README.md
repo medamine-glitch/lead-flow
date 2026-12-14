@@ -92,6 +92,17 @@ Demo mode keeps ~45 days of realistic data in memory (reset on restart). Sending
 Shortcuts: `N` new lead · `/` search · `C` log a call (on a focused card or inside a lead) · `1-9` pick an outcome ·
 `Ctrl+Enter` save.
 
+### Share it from this Windows PC (free, no Cloudflare deploy)
+Double-click **`deploy\START-SHARE.cmd`**. It creates `deploy\secrets\share.vars` with random secrets (never
+overwritten), asks once for your Google Sheet link (and needs the service-account key saved as
+`deploy\secrets\google-key.json`, sheet shared with its email as Editor), opens a Cloudflare quick tunnel, prepares the
+sheet (tabs, stages, outcomes, settings, no demo data), creates the admin account (temporary password shown only in that
+window), builds in production mode and serves it on port **3002**. The green `https://….trycloudflare.com` address is
+printed and copied to the clipboard; it changes at every start, the data (in the Google Sheet) does not.
+Ctrl+C or closing the window stops the app and the tunnel. `START-SHARE.cmd` with `-Demo` (run the .ps1) uses in-memory
+demo data. `deploy\RESET-LOCAL-DATA.cmd` wipes all CRM rows (asks you to type DELETE) and re-creates only the admin;
+`deploy\PUSH.cmd` pushes to GitHub. `npm run create-admin -- --email you@x.com --reset-password` resets a password.
+
 ---
 
 <a id="deploy"></a>

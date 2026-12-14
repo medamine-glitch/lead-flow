@@ -3,7 +3,7 @@ import { outcomeSchema, stageSchema, userCreateSchema, userPatchSchema } from '.
 import { TAB_NAMES } from '../../shared/tabs';
 import { DEFAULT_SETTINGS } from '../../shared/types';
 import { loadSettings } from '../context';
-import { json, requireAdmin, router } from '../hono';
+import { json, publicOrigin, requireAdmin, router } from '../hono';
 import { verifyPassword } from '../lib/crypto';
 import { HttpError, badRequest } from '../lib/http';
 import { publicApiKey } from '../lib/publicKey';
@@ -75,7 +75,7 @@ settingsRoutes.get('/', async (c) => {
   const env = c.env;
   const settings = await loadSettings(app);
   const { stages, outcomes } = await app.store.listMany(['stages', 'outcomes'] as const);
-  const origin = new URL(c.req.url).origin;
+  const origin = publicOrigin(c);
   return c.json({
     settings,
     stages: stages.sort((a, b) => a.order - b.order),

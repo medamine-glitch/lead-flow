@@ -1,6 +1,6 @@
 import { loginSchema } from '../../shared/schemas';
 import { loadSettings } from '../context';
-import { clientIp, json, requireAuth, router } from '../hono';
+import { clientIp, isHttps, json, requireAuth, router } from '../hono';
 import { verifyPassword } from '../lib/crypto';
 import { HttpError } from '../lib/http';
 import { loginLocked, memoryLimit, recordLoginFailure } from '../lib/ratelimit';
@@ -24,12 +24,12 @@ authRoutes.post('/login', async (c) => {
     throw new HttpError(401, 'invalid email or password');
   }
   const token = await signSession({ id: user.id, role: user.role as 'admin' | 'agent', name: user.name, email: user.email, sv: user.session_version }, c.env.SESSION_SECRET);
-  c.header('Set-Cookie', sessionCookie(token, new URL(c.req.url).protocol === 'https:'));
+  c.header('Set-Cookie', sessionCookie(token, isHttps(c)));
   return c.json({ user: toPublicUser(user) });
 });
 
 authRoutes.post('/logout', (c) => {
-  c.header('Set-Cookie', clearSessionCookie(new URL(c.req.url).protocol === 'https:'));
+  c.header('Set-Cookie', clearSessionCookie(isHttps(c)));
   return c.json({ ok: true });
 });
 

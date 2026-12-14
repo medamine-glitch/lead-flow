@@ -41,6 +41,19 @@ export async function json<T>(c: C, schema: { parse: (v: unknown) => T }): Promi
   return schema.parse(body);
 }
 
+/** True when the browser reached us over HTTPS, also behind a local reverse proxy / tunnel (X-Forwarded-Proto). */
+export function isHttps(c: C): boolean {
+  return new URL(c.req.url).protocol === 'https:' || c.req.header('x-forwarded-proto')?.split(',')[0]?.trim() === 'https';
+}
+
+/** Public base URL: PUBLIC_URL when set (e.g. a tunnel address), else the request origin. */
+export function publicOrigin(c: C): string {
+  const fixed = c.env.PUBLIC_URL?.trim().replace(/\/+$/, '');
+  if (fixed) return fixed;
+  const u = new URL(c.req.url);
+  return `${isHttps(c) ? 'https:' : u.protocol}//${u.host}`;
+}
+
 export function clientIp(c: C): string {
   return c.req.header('cf-connecting-ip') ?? c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ?? 'local';
 }

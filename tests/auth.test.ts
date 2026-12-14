@@ -62,3 +62,30 @@ describe('auth routes', () => {
     expect(res.status).toBe(429);
   });
 });
+
+describe('behind a tunnel / reverse proxy', () => {
+  beforeEach(() => {
+    resetMemoryStore();
+    resetMemoryLimits();
+  });
+
+  it('marks the session cookie Secure when X-Forwarded-Proto is https', async () => {
+    const app = createApp();
+    const env = testEnv();
+    const body = JSON.stringify({ email: 'admin@demo.local', password: 'admin1234' });
+    const plain = await app.request('http://localhost:3002/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body }, env);
+    expect(plain.headers.get('set-cookie')).not.toContain('Secure');
+    const proxied = await app.request('http://localhost:3002/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-proto': 'https' }, body }, env);
+    expect(proxied.headers.get('set-cookie')).toContain('Secure');
+  });
+
+  it('uses PUBLIC_URL for the webhook URL and snippet origin', async () => {
+    const app = createApp();
+    const env = testEnv({ PUBLIC_URL: 'https://abc.trycloudflare.com/' });
+    const cookie = await login(app, env, 'admin@demo.local', 'admin1234');
+    const res = await app.request('http://localhost:3002/api/settings', authed(cookie), env);
+    const data = (await res.json()) as { origin: string; integrations: { whatsapp: { webhookUrl: string } } };
+    expect(data.origin).toBe('https://abc.trycloudflare.com');
+    expect(data.integrations.whatsapp.webhookUrl).toBe('https://abc.trycloudflare.com/api/webhooks/whatsapp');
+  });
+});

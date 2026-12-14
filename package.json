@@ -21,7 +21,10 @@
     "deploy": "npm run build && wrangler pages deploy dist",
     "deploy:cron": "wrangler deploy --config worker-cron/wrangler.toml",
     "vapid": "tsx scripts/vapid.ts",
-    "e2e:server": "node scripts/e2e-server.mjs"
+    "e2e:server": "node scripts/e2e-server.mjs",
+    "create-admin": "tsx scripts/create-admin.ts",
+    "reset-sheet": "tsx scripts/reset-sheet.ts",
+    "share": "powershell -NoProfile -ExecutionPolicy Bypass -File deploy/START-SHARE.ps1"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.1.0",
