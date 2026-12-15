@@ -80,7 +80,7 @@ export const LOST_REASONS = [
   'other',
 ] as const;
 
-export const EXPENSE_CATEGORIES = ['ads', 'salaries', 'tools', 'rent', 'other'] as const;
+export const EXPENSE_CATEGORIES = ['mafloor', 'delivery', 'tva', 'ads', 'salaries', 'tools', 'rent', 'other'] as const;
 export const PAYMENT_METHODS = ['cash', 'transfer', 'card', 'cheque', 'other'] as const;
 
 export type ReminderKind = 'followup' | 'retry' | 'callback' | 'uncalled_new' | 'max_attempts';

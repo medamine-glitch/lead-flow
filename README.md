@@ -103,6 +103,15 @@ Ctrl+C or closing the window stops the app and the tunnel. `START-SHARE.cmd` wit
 demo data. `deploy\RESET-LOCAL-DATA.cmd` wipes all CRM rows (asks you to type DELETE) and re-creates only the admin;
 `deploy\PUSH.cmd` pushes to GitHub. `npm run create-admin -- --email you@x.com --reset-password` resets a password.
 
+**Google Sheets sync** (optional). Set in `deploy\secrets\share.vars`: `SYNC_ORDERS_TAB` (an orders tab inside the CRM
+sheet, e.g. `Feuille 1`) and/or `SYNC_LANDING_SHEET` (link or id of the website form sheet, tab `SYNC_LANDING_TAB`,
+default `Sheet1`; share it with the service account too). START-SHARE then runs `scripts/sync-sheets.ts` every 5 minutes
+(log: `deploy\data\sync.log`): new rows become leads/deals/notes, edited rows are updated (payments, expenses and notes
+are append-only, so a correction entry with the difference is added), removed rows cancel their deal. Confirmed orders:
+payment = Prix final + avance; expenses = mafloor prix + livraison, and 20% of the profit as `tva` when the tva column
+holds `oui` or a non-zero number. Website statuses become outcomes (Settings → Outcomes). First run on existing data:
+`npm run sync-sheets -- --rebuild --yes` (deletes all CRM rows except users/stages/outcomes/settings, then imports).
+
 ---
 
 <a id="deploy"></a>

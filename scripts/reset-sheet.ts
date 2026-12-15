@@ -18,7 +18,9 @@ const requests: unknown[] = [];
 for (const s of meta.sheets) {
   const rows = s.properties.gridProperties?.rowCount ?? 0;
   if (!crmTabs.has(s.properties.title) || rows <= 1) continue;
-  requests.push({ deleteDimension: { range: { sheetId: s.properties.sheetId, dimension: 'ROWS', startIndex: 1, endIndex: rows } } });
+  // Sheets refuses to delete every non-frozen row: blank row 2, then delete rows 3..n.
+  requests.push({ updateCells: { range: { sheetId: s.properties.sheetId, startRowIndex: 1, endRowIndex: 2 }, fields: 'userEnteredValue' } });
+  if (rows > 2) requests.push({ deleteDimension: { range: { sheetId: s.properties.sheetId, dimension: 'ROWS', startIndex: 2, endIndex: rows } } });
   console.log(`  clearing ${s.properties.title} (${rows - 1} rows)`);
 }
 if (requests.length) await client.batchUpdate(requests);

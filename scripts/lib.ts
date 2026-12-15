@@ -12,7 +12,8 @@ export function loadVars(): Record<string, string> {
   for (const file of files) {
     if (!existsSync(file)) continue;
     const text = readFileSync(file, 'utf8');
-    const re = /^\s*([A-Z0-9_]+)\s*=\s*("(?:[^"\\]|\\.)*"|'[^']*'|[^\n]*)\s*$/gm;
+    // [ \t]* (not \s*) so an empty value ("KEY=") never swallows the next line.
+    const re = /^[ \t]*([A-Z0-9_]+)[ \t]*=[ \t]*("(?:[^"\\]|\\.)*"|'[^']*'|[^\r\n]*)[ \t]*\r?$/gm;
     let m: RegExpExecArray | null;
     while ((m = re.exec(text))) {
       let v = m[2].trim();

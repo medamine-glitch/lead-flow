@@ -21,3 +21,8 @@ META_ADS_ACCOUNT_ID=
 META_ADS_TOKEN=
 META_SPEND_FX_RATE=1
 PUBLIC_CORS_ORIGINS=http://localhost:5173,http://localhost:8788
+# Optional Google Sheets sync (scripts/sync-sheets.ts, started by deploy/START-SHARE every 5 min):
+# SYNC_ORDERS_TAB = orders tab inside the CRM sheet; SYNC_LANDING_SHEET = website form sheet link or id
+SYNC_ORDERS_TAB=
+SYNC_LANDING_SHEET=
+SYNC_LANDING_TAB=Sheet1

@@ -8,6 +8,7 @@ param([switch]$Demo)
 
 $tunnelProc = $null
 $cronProc = $null
+$syncProc = $null
 
 # Kill every child process (tunnel, cron loop, wrangler) when this window is closed, even with the X button:
 # put this PowerShell process in a Windows job object that kills its members when its last handle closes.
@@ -143,7 +144,10 @@ function Start-Tunnel([string]$exe) {
       if ($m) { return $m.Matches[0].Value }
     }
   }
-  Fail "The tunnel did not start (log: $log). Check the internet connection and try again."
+  # The free quick tunnel has no uptime guarantee: keep the app usable on this PC instead of stopping.
+  if (-not $script:tunnelProc.HasExited) { try { Stop-Process -Id $script:tunnelProc.Id -Force -ErrorAction Stop } catch {} }
+  Warn "The Cloudflare tunnel did not start (log: $log). Continuing on this PC only; restart START-SHARE later for a public link."
+  return $null
 }
 
 function Write-RunFolder([string]$url) {
@@ -190,7 +194,7 @@ function Write-RunFolder([string]$url) {
 }
 
 function Stop-Children {
-  foreach ($p in @($script:cronProc, $script:tunnelProc)) {
+  foreach ($p in @($script:cronProc, $script:syncProc, $script:tunnelProc)) {
     if ($p -and -not $p.HasExited) { try { Stop-Process -Id $p.Id -Force -ErrorAction Stop } catch {} }
   }
 }
@@ -224,6 +228,7 @@ try {
   $cloudflared = Get-Cloudflared
   Say 'Starting the Cloudflare quick tunnel...'
   $url = Start-Tunnel $cloudflared
+  if (-not $url) { $url = "http://127.0.0.1:$Port" }
   try { Set-Clipboard -Value $url } catch {}
   Show-Address $url
 
@@ -254,6 +259,15 @@ try {
   $env:LF_CRON_SECRET = (Read-Vars $VarsFile)['CRON_SECRET']
   $cronProc = Start-Process -FilePath 'node' -ArgumentList @('scripts\share-cron.mjs', "$Port") -WorkingDirectory $RootDir -PassThru -WindowStyle Hidden
   Remove-Item Env:\LF_CRON_SECRET
+
+  # Google Sheets sync (orders tab + website form sheet -> CRM) every 5 minutes, if configured in share.vars
+  $syncVars = Read-Vars $VarsFile
+  if (-not $Demo -and ($syncVars['SYNC_ORDERS_TAB'] -or $syncVars['SYNC_LANDING_SHEET'])) {
+    $syncLog = Join-Path $DataDir 'sync.log'
+    $syncProc = Start-Process -FilePath 'node' -ArgumentList @($Tsx, 'scripts\sync-sheets.ts', '--every', '5') -WorkingDirectory $RootDir -PassThru -WindowStyle Hidden `
+      -RedirectStandardOutput $syncLog -RedirectStandardError (Join-Path $DataDir 'sync-errors.log')
+    Ok "sheet sync every 5 min (log: deploy\data\sync.log)"
+  }
 
   Show-Address $url
   Write-Host "  Admin login: $admin" -ForegroundColor Green

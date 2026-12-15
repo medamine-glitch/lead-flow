@@ -24,6 +24,7 @@
     "e2e:server": "node scripts/e2e-server.mjs",
     "create-admin": "tsx scripts/create-admin.ts",
     "reset-sheet": "tsx scripts/reset-sheet.ts",
+    "sync-sheets": "tsx scripts/sync-sheets.ts",
     "share": "powershell -NoProfile -ExecutionPolicy Bypass -File deploy/START-SHARE.ps1"
   },
   "dependencies": {
