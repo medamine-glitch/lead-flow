@@ -13,7 +13,7 @@ crons = ["* * * * *"]
 # SAME KV namespace as the Pages project
 [[kv_namespaces]]
 binding = "KV"
-id = "REPLACE_WITH_KV_NAMESPACE_ID"
+id = "340996e31593446083a930ffbbae7240"
 
 # If the Pages project uses a CLICKS_DB D1 database, bind the same one here:
 # [[d1_databases]]
