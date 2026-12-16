@@ -160,8 +160,7 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
       const isWon = up(cell(r, C.orderStatus)).startsWith('CONFIRM');
       const price = num(r, C.finalPrice) || num(r, C.total);
       const advance = num(r, C.advance), mafloor = num(r, C.mafloor), livraison = num(r, C.delivery);
-      const tvaCell = up(cell(r, C.tva));
-      const ttc = tvaCell === 'OUI' || (tvaCell !== '' && tvaCell !== '0' && num(r, C.tva) !== 0);
+      const ttc = num(r, C.tva) > 0; // the tva column holds the TVA amount (empty or 0 = no TVA)
       const amount = price + advance;
       const ref = cell(r, C.ref);
       const who = `${ref || 'sans ref'} - ${name || raw} (ligne ${lineNo})`;
@@ -178,10 +177,7 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
           exp.mafloor = mafloor;
           exp.delivery = livraison;
           profit = amount - mafloor - livraison;
-          // tva column: a number = the TVA amount itself; "oui" = 20% of the profit
-          const tvaAmount = num(r, C.tva);
-          if (tvaAmount > 0) { exp.tva = round2(tvaAmount); profit -= exp.tva; }
-          else if (ttc && profit > 0) { exp.tva = round2(profit * 0.2); profit -= exp.tva; }
+          if (ttc) { exp.tva = round2(num(r, C.tva)); profit -= exp.tva; }
         }
       } else payAmount = advance;
 
@@ -198,7 +194,7 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
         advance && `Avance: ${advance} MAD`,
         mafloor && `Prix mafloor: ${mafloor} MAD`,
         livraison && `Livraison: ${livraison} MAD`,
-        `TVA: ${ttc ? 'TTC' : 'HT'}`,
+        ttc && `TVA: ${num(r, C.tva)} MAD`,
         profit !== null && `Profit ${ttc ? 'TTC' : 'HT'}: ${round2(profit)} MAD`,
         cell(r, C.orderStatus) && `Statut: ${cell(r, C.orderStatus)}`,
         cell(r, C.deliveryStatus) && `Livraison statut: ${cell(r, C.deliveryStatus)}`,

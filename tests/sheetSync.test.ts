@@ -70,6 +70,6 @@ describe('orders TVA', () => {
     return (await store.list('expenses')).filter((e) => e.category === 'tva').reduce((a, e) => a + e.amount, 0);
   };
   it('uses the amount written in the tva column', async () => expect(await run('260')).toBe(260));
-  it('"oui" means 20% of the profit', async () => expect(await run('oui')).toBe(156));
+  it('"oui" or any text is ignored (only a number counts)', async () => expect(await run('oui')).toBe(0));
   it('empty or 0 means no TVA', async () => expect(await run('0')).toBe(0));
 });
