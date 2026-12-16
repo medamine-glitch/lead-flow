@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Undo2 } from 'lucide-react';
+import { Plus, Repeat, Trash2, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
-import type { Deal, Expense, Payment } from '@shared/types';
-import { EXPENSE_CATEGORIES } from '@shared/types';
+import type { Deal, Expense, Payment, RecurringExpense, Settings } from '@shared/types';
+import { EXPENSE_CATEGORIES, EXPENSE_LABELS } from '@shared/types';
 import { RangePicker, useRange } from '@/components/RangePicker';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -67,11 +67,13 @@ export default function Finance() {
               </Card>
             ))}
           </div>
+          <ExpenseBreakdown expenses={data.expenses} />
           <Tabs defaultValue="deals">
             <TabsList>
               <TabsTrigger value="deals">{t('finance.deals')} ({data.deals.length})</TabsTrigger>
               <TabsTrigger value="payments">{t('finance.payments')} ({data.payments.length})</TabsTrigger>
               <TabsTrigger value="expenses">{t('finance.expenses')} ({data.expenses.length})</TabsTrigger>
+              <TabsTrigger value="monthly">Monthly costs</TabsTrigger>
             </TabsList>
             <TabsContent value="deals">
               <Table head={['Date', 'Lead', 'Title', 'Status', t('finance.amount'), t('finance.paid'), t('finance.balance')]}>
@@ -106,7 +108,7 @@ export default function Finance() {
                 {data.expenses.map((e) => (
                   <tr key={e.id} className="border-t">
                     <td className="py-2">{dateOnly(e.date)}</td>
-                    <td className="capitalize">{e.category}</td>
+                    <td>{EXPENSE_LABELS[e.category] ?? e.category}</td>
                     <td className="text-muted-foreground">{e.campaign}</td>
                     <td className="max-w-64 truncate text-muted-foreground">{e.note}</td>
                     <td className={`text-end font-medium ${e.amount < 0 ? 'text-emerald-600' : ''}`}>{money(e.amount)}</td>
@@ -120,6 +122,9 @@ export default function Finance() {
                   </tr>
                 ))}
               </Table>
+            </TabsContent>
+            <TabsContent value="monthly">
+              <MonthlyCosts />
             </TabsContent>
           </Tabs>
         </>
@@ -153,9 +158,17 @@ function ExpenseDialog({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient();
   const campaigns = useQuery({ queryKey: ['campaigns'], queryFn: () => api<{ campaigns: { id: string; name: string; utm_campaign: string }[] }>('/campaigns') });
   const [f, setF] = useState({ category: 'ads', amount: '', campaign: '', date: todayKey(), note: '' });
+  const [monthly, setMonthly] = useState(false);
   const save = useMutation({
-    mutationFn: () => api('/expenses', { body: { ...f, amount: Number(f.amount) } }),
+    mutationFn: async () => {
+      if (!monthly) return api('/expenses', { body: { ...f, amount: Number(f.amount) } });
+      // Monthly: save a rule; the server adds this month's expense now and every next month on the same day.
+      const { settings } = await api<{ settings: Settings }>('/settings');
+      const rule: RecurringExpense = { id: Math.random().toString(36).slice(2, 12), category: f.category, amount: Number(f.amount), day: Math.min(Number(f.date.slice(8, 10)), 28), note: f.note, start: f.date };
+      return api('/settings', { method: 'PATCH', body: { recurring_expenses: [...(settings.recurring_expenses ?? []), rule] } });
+    },
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['settings'] });
       toast.success(t('common.saved'));
       qc.invalidateQueries({ queryKey: ['finance'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
@@ -173,7 +186,7 @@ function ExpenseDialog({ onClose }: { onClose: () => void }) {
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="ex-cat">{t('finance.category')}</Label>
             <Select id="ex-cat" value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })}>
-              {EXPENSE_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+              {EXPENSE_CATEGORIES.map((c) => <option key={c} value={c}>{EXPENSE_LABELS[c] ?? c}</option>)}
             </Select>
           </div>
           <div className="flex flex-col gap-1.5">
@@ -195,6 +208,10 @@ function ExpenseDialog({ onClose }: { onClose: () => void }) {
             <Label htmlFor="ex-note">Note</Label>
             <Input id="ex-note" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} />
           </div>
+          <label className="col-span-2 flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={monthly} onChange={(e) => setMonthly(e.target.checked)} />
+            <Repeat className="size-4" /> Repeat every month (subscription, rent...)
+          </label>
           <p className="col-span-2 text-xs text-muted-foreground">Ad spend: category “ads” + campaign, so CPL, CAC and ROAS are computed per campaign.</p>
           <div className="col-span-2 flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={onClose}>{t('common.cancel')}</Button>
@@ -203,5 +220,58 @@ function ExpenseDialog({ onClose }: { onClose: () => void }) {
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Total per expense type for the selected period (ads, phone, travel...). */
+function ExpenseBreakdown({ expenses }: { expenses: Expense[] }) {
+  const sums = new Map<string, number>();
+  for (const e of expenses) sums.set(e.category, (sums.get(e.category) ?? 0) + e.amount);
+  const rows = [...sums.entries()].filter(([, v]) => Math.abs(v) > 0.005).sort((a, b) => b[1] - a[1]);
+  if (!rows.length) return null;
+  return (
+    <Card className="flex flex-wrap gap-x-6 gap-y-2 p-4 text-sm">
+      {rows.map(([cat, v]) => (
+        <div key={cat}>
+          <span className="text-muted-foreground">{EXPENSE_LABELS[cat] ?? cat}: </span>
+          <span className="tabular font-medium">{money(v)}</span>
+        </div>
+      ))}
+    </Card>
+  );
+}
+
+function MonthlyCosts() {
+  const qc = useQueryClient();
+  const { data } = useQuery({ queryKey: ['settings'], queryFn: () => api<{ settings: Settings }>('/settings') });
+  const rules = data?.settings.recurring_expenses ?? [];
+  const remove = useMutation({
+    mutationFn: (id: string) => api('/settings', { method: 'PATCH', body: { recurring_expenses: rules.filter((r) => r.id !== id) } }),
+    onSuccess: () => {
+      toast.success('Stopped. Months already charged stay in Expenses.');
+      qc.invalidateQueries({ queryKey: ['settings'] });
+    },
+  });
+  return (
+    <Card className="p-4 text-sm">
+      <p className="mb-3 text-muted-foreground">These costs are added to Expenses automatically every month. To add one, use “Add expense” and tick “Repeat every month”.</p>
+      {rules.length === 0 ? (
+        <p className="text-muted-foreground">No monthly costs yet.</p>
+      ) : (
+        <ul className="flex flex-col divide-y">
+          {rules.map((r) => (
+            <li key={r.id} className="flex items-center gap-3 py-2">
+              <span className="font-medium">{EXPENSE_LABELS[r.category] ?? r.category}</span>
+              <span className="text-muted-foreground">{r.note}</span>
+              <span className="text-muted-foreground">every month on day {r.day}</span>
+              <span className="tabular ms-auto font-medium">{money(r.amount)}</span>
+              <Button size="icon-sm" variant="ghost" aria-label="Stop this monthly cost" onClick={() => confirm('Stop adding this cost every month?') && remove.mutate(r.id)}>
+                <Trash2 />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   );
 }

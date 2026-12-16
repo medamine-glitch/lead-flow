@@ -2,7 +2,7 @@ import { leadPatchSchema, manualLeadSchema, noteSchema } from '../../shared/sche
 import { json, router } from '../hono';
 import { HttpError } from '../lib/http';
 import { Batch } from '../store/Store';
-import { addNote, canAccess, ingestLead, leadDetail, leadsToCsv, listLeadCards, toCard, updateLead } from '../services/leads';
+import { accessFilter, addNote, ingestLead, leadDetail, leadsToCsv, listLeadCards, toCard, updateLead } from '../services/leads';
 import { dispatchPushes } from '../services/push';
 import { callRoutes } from './calls';
 
@@ -18,7 +18,8 @@ leadRoutes.get('/export.csv', async (c) => {
   const app = c.var.app;
   const [leads, users] = await Promise.all([app.store.list('leads'), app.store.list('users')]);
   const names = new Map(users.map((u) => [u.id, u.name]));
-  const visible = leads.filter((l) => canAccess(c.var.user, l));
+  const can = await accessFilter(app, c.var.user);
+  const visible = leads.filter(can);
   return new Response(leadsToCsv(visible, (id) => names.get(id) ?? ''), {
     headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="leads-${new Date().toISOString().slice(0, 10)}.csv"` },
   });

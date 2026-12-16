@@ -80,7 +80,31 @@ export const LOST_REASONS = [
   'other',
 ] as const;
 
-export const EXPENSE_CATEGORIES = ['mafloor', 'delivery', 'tva', 'ads', 'salaries', 'tools', 'rent', 'other'] as const;
+export const EXPENSE_CATEGORIES = ['mafloor', 'delivery', 'tva', 'ads', 'telecom', 'travel', 'salaries', 'tools', 'rent', 'other'] as const;
+
+/** Display names for expense categories. */
+export const EXPENSE_LABELS: Record<string, string> = {
+  mafloor: 'Mafloor (product cost)',
+  delivery: 'Livraison',
+  tva: 'TVA',
+  ads: 'Publicité (ads)',
+  telecom: 'Téléphone / opérateur',
+  travel: 'Déplacement (voyage)',
+  salaries: 'Salaires',
+  tools: 'Outils / logiciels',
+  rent: 'Loyer',
+  other: 'Autre',
+};
+
+/** A cost that repeats every month (phone subscription, rent...). The cron adds one expense per month. */
+export interface RecurringExpense {
+  id: string;
+  category: string;
+  amount: number;
+  day: number; // 1..28
+  note: string;
+  start: string; // YYYY-MM-DD, first month to charge
+}
 export const PAYMENT_METHODS = ['cash', 'transfer', 'card', 'cheque', 'other'] as const;
 
 export type ReminderKind = 'followup' | 'retry' | 'callback' | 'uncalled_new' | 'max_attempts';
@@ -104,6 +128,9 @@ export interface WorkingHours {
 
 export interface Settings {
   count_form_leads: boolean;
+  /** Agents see every lead, follow-up and chat (small team); reminders go to every active user. */
+  agents_see_all: boolean;
+  recurring_expenses: RecurringExpense[];
   round_robin: boolean;
   default_assignee: string;
   timezone: string;
@@ -122,6 +149,8 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   count_form_leads: true,
+  agents_see_all: false,
+  recurring_expenses: [],
   round_robin: true,
   default_assignee: '',
   timezone: 'Africa/Casablanca',

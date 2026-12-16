@@ -15,21 +15,27 @@ export function toCard(l: Lead): LeadCard {
   return c as LeadCard;
 }
 
-/** Agents see leads assigned to them plus unassigned ones; admins see everything. */
-export function canAccess(user: Pick<SessionUser, 'id' | 'role'>, lead: Pick<Lead, 'assigned_to'>): boolean {
-  return user.role === 'admin' || lead.assigned_to === user.id || lead.assigned_to === '';
+/** Agents see leads assigned to them plus unassigned ones (or everything when agents_see_all); admins see everything. */
+export function canAccess(user: Pick<SessionUser, 'id' | 'role'>, lead: Pick<Lead, 'assigned_to'>, seeAll = false): boolean {
+  return user.role === 'admin' || seeAll || lead.assigned_to === user.id || lead.assigned_to === '';
+}
+
+/** canAccess with the org's agents_see_all setting applied. */
+export async function accessFilter(ctx: AppCtx, user: Pick<SessionUser, 'id' | 'role'>): Promise<(lead: Pick<Lead, 'assigned_to'>) => boolean> {
+  const seeAll = user.role === 'admin' || (await loadSettings(ctx)).agents_see_all;
+  return (lead) => canAccess(user, lead, seeAll);
 }
 
 export async function getLeadForUser(ctx: AppCtx, user: SessionUser, code: string): Promise<Lead> {
   const lead = await ctx.store.get('leads', code);
   if (!lead) throw notFound('lead not found');
-  if (!canAccess(user, lead)) throw forbidden('not your lead');
+  if (!(await accessFilter(ctx, user))(lead)) throw forbidden('not your lead');
   return lead;
 }
 
 export async function listLeadCards(ctx: AppCtx, user: SessionUser, opts: { archived?: boolean } = {}): Promise<LeadCard[]> {
-  const leads = await ctx.store.list('leads');
-  return leads.filter((l) => (opts.archived ? true : !l.archived) && canAccess(user, l)).map(toCard);
+  const [leads, can] = await Promise.all([ctx.store.list('leads'), accessFilter(ctx, user)]);
+  return leads.filter((l) => (opts.archived ? true : !l.archived) && can(l)).map(toCard);
 }
 
 async function uniqueLeadCode(ctx: AppCtx): Promise<string> {

@@ -37,6 +37,10 @@ accountRoutes.patch('/', async (c) => {
 const settingsPatchSchema = z
   .object({
     count_form_leads: z.boolean(),
+    agents_see_all: z.boolean(),
+    recurring_expenses: z
+      .array(z.object({ id: z.string().regex(/^[a-z0-9]{4,20}$/), category: z.string().min(1).max(40), amount: z.number().positive().max(1e9), day: z.number().int().min(1).max(28), note: z.string().max(200), start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }))
+      .max(50),
     round_robin: z.boolean(),
     default_assignee: z.string().max(60),
     timezone: z.string().max(60).refine((tz) => {
@@ -101,6 +105,10 @@ settingsRoutes.patch('/', async (c) => {
   const upsert = upsertSetting(b, rows.map((r) => r.key), app.now().toISOString());
   for (const [k, v] of Object.entries(patch)) if (k in DEFAULT_SETTINGS) upsert(k, v);
   await b.commit();
+  if (patch.recurring_expenses) {
+    const { applyRecurringExpenses } = await import('../services/recurring');
+    await applyRecurringExpenses(app);
+  }
   return c.json({ settings: await loadSettings(app) });
 });
 

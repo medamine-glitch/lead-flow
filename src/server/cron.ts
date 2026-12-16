@@ -81,6 +81,8 @@ export async function runCron(ctx: AppCtx, tasks: CronTask[]): Promise<CronRepor
   }
   if (all || tasks.includes('stats')) {
     await step('stats', async () => {
+      const { applyRecurringExpenses } = await import('./services/recurring');
+      await applyRecurringExpenses(ctx);
       const { refreshDailyStats } = await import('./services/stats');
       report.stats = await refreshDailyStats(ctx);
     });
@@ -97,6 +99,9 @@ export async function processReminders(ctx: AppCtx): Promise<{ notified: number;
   const { reminders, leads, users } = await ctx.store.listMany(['reminders', 'leads', 'users'] as const);
   const byCode = new Map(leads.map((l) => [l.code, l]));
   const admins = users.filter((u) => u.active && u.role === 'admin');
+  const team = users.filter((u) => u.active).map((u) => u.id);
+  /** Who hears about a lead: its assignee, or the whole team when agents see all leads. */
+  const recipients = (assignee: string) => (settings.agents_see_all ? [...new Set([assignee, ...team].filter(Boolean))] : assignee ? [assignee] : []);
   const working = isWorkingTime(now, settings);
   const b = new Batch(ctx.store);
   const pushes: PushJob[] = [];
@@ -118,15 +123,16 @@ export async function processReminders(ctx: AppCtx): Promise<{ notified: number;
         continue;
       }
       if (!working) continue; // only during working hours
-      if (!r.notified_at && assignee) {
-        notify(b, pushes, { user_id: assignee, kind: 'uncalled', title: `⏰ Not called yet: ${name}`, body: `New lead waiting for ${settings.reminder_rules.uncalled_new_agent_minutes} min`, lead_code: lead.code, now: nowIso });
+      if (!r.notified_at && recipients(assignee).length) {
+        for (const uid of recipients(assignee))
+          notify(b, pushes, { user_id: uid, kind: 'uncalled', title: `⏰ Not called yet: ${name}`, body: `New lead waiting for ${settings.reminder_rules.uncalled_new_agent_minutes} min`, lead_code: lead.code, now: nowIso });
         b.update('reminders', r.id, { notified_at: nowIso, updated_at: nowIso });
         notified++;
       }
       const escalateAt = addMinutes(new Date(lead.created_at), settings.reminder_rules.uncalled_new_admin_minutes).toISOString();
       if (!r.escalated_at && nowIso >= escalateAt) {
         for (const a of admins) {
-          if (a.id === assignee) continue;
+          if (a.id === assignee || settings.agents_see_all) continue; // already told
           notify(b, pushes, { user_id: a.id, kind: 'escalation', title: `🚨 Lead not called for ${Math.round(settings.reminder_rules.uncalled_new_admin_minutes / 60)} h: ${name}`, body: `Assigned to ${users.find((u) => u.id === assignee)?.name ?? 'nobody'}`, lead_code: lead.code, now: nowIso });
         }
         b.update('reminders', r.id, { escalated_at: nowIso, updated_at: nowIso });
@@ -136,14 +142,15 @@ export async function processReminders(ctx: AppCtx): Promise<{ notified: number;
     }
     if (r.notified_at) continue;
     const label = r.kind === 'callback' ? 'Call back now' : r.kind === 'retry' ? 'Retry call' : r.kind === 'max_attempts' ? 'Last try, or mark Lost?' : 'Follow up';
-    notify(b, pushes, {
-      user_id: assignee,
-      kind: 'reminder',
-      title: `📞 ${label}: ${name}`,
-      body: [lead.last_outcome && `Last: ${lead.last_outcome.replace(/_/g, ' ')}`, lead.last_note].filter(Boolean).join(' · ') || lead.phone_e164,
-      lead_code: lead.code,
-      now: nowIso,
-    });
+    for (const uid of recipients(assignee))
+      notify(b, pushes, {
+        user_id: uid,
+        kind: 'reminder',
+        title: `📞 ${label}: ${name}`,
+        body: [lead.last_outcome && `Last: ${lead.last_outcome.replace(/_/g, ' ')}`, lead.last_note].filter(Boolean).join(' · ') || lead.phone_e164,
+        lead_code: lead.code,
+        now: nowIso,
+      });
     b.update('reminders', r.id, { notified_at: nowIso, updated_at: nowIso });
     notified++;
   }
@@ -170,7 +177,7 @@ export async function dailySummary(ctx: AppCtx): Promise<number> {
   const pushes: PushJob[] = [];
   const nowIso = now.toISOString();
   for (const u of users) {
-    const t = await today(ctx, { id: u.id, role: u.role as 'admin' | 'agent', name: u.name, email: u.email, sv: u.session_version }, { mine: u.role !== 'admin' });
+    const t = await today(ctx, { id: u.id, role: u.role as 'admin' | 'agent', name: u.name, email: u.email, sv: u.session_version }, { mine: u.role !== 'admin' && !settings.agents_see_all });
     const c = t.counts;
     if (c.overdue + c.due_now + c.later_today + c.uncalled + c.awaiting === 0) continue;
     notify(b, pushes, {

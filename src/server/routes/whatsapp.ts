@@ -2,7 +2,7 @@ import { sendMessageSchema } from '../../shared/schemas';
 import { json, router } from '../hono';
 import { HttpError, notFound } from '../lib/http';
 import { fetchMedia, listTemplates, verifyMetaSignature, whatsappConfigured } from '../lib/whatsappApi';
-import { canAccess } from '../services/leads';
+import { accessFilter } from '../services/leads';
 import { chatInbox, enqueueWebhook, markChatRead, processWebhookPayload, sendMessage } from '../services/whatsapp';
 
 /** Meta webhook (public, signature-verified). */
@@ -58,7 +58,7 @@ chatRoutes.get('/media/:id', async (c) => {
   const msg = msgs.find((m) => (m.media_ref as { id?: string } | null)?.id === id);
   if (!msg) throw notFound('media not found');
   const lead = await app.store.get('leads', msg.lead_code);
-  if (!lead || !canAccess(c.var.user, lead)) throw new HttpError(403, 'forbidden');
+  if (!lead || !(await accessFilter(app, c.var.user))(lead)) throw new HttpError(403, 'forbidden');
   if (!whatsappConfigured(c.env)) throw new HttpError(503, 'whatsapp not configured');
   return fetchMedia(c.env, id);
 });
@@ -68,7 +68,7 @@ chatRoutes.get('/:code', async (c) => {
   const app = c.var.app;
   const lead = await app.store.get('leads', code);
   if (!lead) throw notFound();
-  if (!canAccess(c.var.user, lead)) throw new HttpError(403, 'not your lead');
+  if (!(await accessFilter(app, c.var.user))(lead)) throw new HttpError(403, 'not your lead');
   const msgs = (await app.store.list('messages')).filter((m) => m.lead_code === code).sort((a, b) => (a.created_at < b.created_at ? -1 : 1));
   return c.json({ messages: msgs, last_inbound_at: lead.last_inbound_at, configured: whatsappConfigured(c.env) });
 });

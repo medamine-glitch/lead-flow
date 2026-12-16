@@ -237,7 +237,9 @@ export async function chatInbox(ctx: AppCtx, user: SessionUser) {
     const cur = last.get(m.lead_code);
     if (!cur || cur.created_at < m.created_at) last.set(m.lead_code, m);
   }
-  const visible = leads.filter((l) => last.has(l.code) && (user.role === 'admin' || l.assigned_to === user.id || l.assigned_to === ''));
+  const { accessFilter } = await import('./leads');
+  const can = await accessFilter(ctx, user);
+  const visible = leads.filter((l) => last.has(l.code) && can(l));
   return visible
     .map((l) => {
       const m = last.get(l.code)!;

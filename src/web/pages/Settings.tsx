@@ -105,7 +105,7 @@ function General({ data }: { data: SettingsData }) {
       path: '/settings',
       method: 'PATCH',
       body: {
-        count_form_leads: s.count_form_leads, round_robin: s.round_robin, default_assignee: s.default_assignee, timezone: s.timezone, currency: s.currency,
+        count_form_leads: s.count_form_leads, agents_see_all: s.agents_see_all, round_robin: s.round_robin, default_assignee: s.default_assignee, timezone: s.timezone, currency: s.currency,
         working_hours: s.working_hours, quiet_hours: s.quiet_hours, daily_summary_time: s.daily_summary_time, whatsapp_prefill: s.whatsapp_prefill,
         whatsapp_display_number: s.whatsapp_display_number, quick_replies: s.quick_replies.filter(Boolean),
       },
@@ -114,6 +114,7 @@ function General({ data }: { data: SettingsData }) {
     <Card>
       <CardContent className="grid gap-4 pt-5 sm:grid-cols-2">
         <Toggle label="Count form submissions as leads" checked={s.count_form_leads} onChange={(v) => setS({ ...s, count_form_leads: v })} />
+        <Toggle label="Agents see all leads, follow-ups and chats (and get every reminder)" checked={s.agents_see_all} onChange={(v) => setS({ ...s, agents_see_all: v })} />
         <Toggle label="Round-robin assignment" checked={s.round_robin} onChange={(v) => setS({ ...s, round_robin: v })} />
         <Field label="Default assignee (when round-robin is off)">
           <Select value={s.default_assignee} onChange={(e) => setS({ ...s, default_assignee: e.target.value })}>
