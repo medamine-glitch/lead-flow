@@ -77,10 +77,9 @@ export default function Board() {
   );
 }
 
-/** Overdue follow-ups first, then soonest follow-up, then newest. */
+/** Strict date order: newest lead first (follow-up dates are ignored here; Today lists those). */
 function sortKey(l: LeadCard): number {
-  if (l.next_followup_at) return new Date(l.next_followup_at).getTime();
-  return 8.64e15 - new Date(l.created_at).getTime();
+  return -(new Date(l.created_at).getTime() || 0);
 }
 
 function Column({ stage, items, hidden, onOpen, onLogCall }: { stage: Stage; items: LeadCard[]; hidden: number; onOpen: (c: string) => void; onLogCall: (l: LeadCard) => void }) {
