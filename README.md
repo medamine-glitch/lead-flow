@@ -111,6 +111,14 @@ are append-only, so a correction entry with the difference is added), removed ro
 payment = Prix final + avance; expenses = mafloor prix + livraison, and 20% of the profit as `tva` when the tva column
 holds `oui` or a non-zero number. Website statuses become outcomes (Settings → Outcomes). First run on existing data:
 `npm run sync-sheets -- --rebuild --yes` (deletes all CRM rows except users/stages/outcomes/settings, then imports).
+`SYNC_ORDERS_SHEET` (link or id) reads the orders tab from another spreadsheet than the CRM tabs (default: the CRM sheet).
+
+**Sync on Cloudflare (no PC needed).** The cron Worker runs the same sync every 5 minutes (minutes 2, 7, 12, …) when
+its secrets include `SYNC_ORDERS_TAB` and/or `SYNC_LANDING_SHEET` (plus optional `SYNC_ORDERS_SHEET`, `SYNC_LANDING_TAB`).
+Its memory of imported rows lives in KV under `sync:state` and must be seeded once from the PC's
+`deploy\data\sync-state.json` (until then the job refuses to run, so nothing is imported twice):
+`npx wrangler kv key put sync:state --path deploy\data\sync-state.json --namespace-id <KV id> --remote`.
+Run the sync in **one place only**: once Cloudflare syncs, stop `sync-sheets` / START-SHARE on every PC.
 
 ---
 

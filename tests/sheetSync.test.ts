@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest';
+import type { AppCtx } from '../src/server/context';
+import { tasksForMinute } from '../src/server/cron';
+import { DEMO_USERS, seedBase } from '../src/server/demo';
+import type { SheetsClient } from '../src/server/google/sheets';
+import { runSheetSync, sheetSyncConfigured, syncSheets, type SyncState } from '../src/server/services/sheetSync';
+import { MemoryStore } from '../src/server/store/MemoryStore';
+import { Batch } from '../src/server/store/Store';
+import { testEnv } from './helpers';
+
+/** Fake Sheets client returning fixed rows for any range. */
+const fakeClient = (rows: unknown[][]) => ({ get: async () => rows }) as unknown as SheetsClient;
+
+async function setup() {
+  const store = new MemoryStore();
+  const b = new Batch(store);
+  await seedBase(b, new Date('2026-12-01T10:00:00Z'), DEMO_USERS);
+  await b.commit();
+  return store;
+}
+
+const HEADER = ['Date', 'Name', 'Phone', 'City', 'Address', 'Activity', 'Tiles', 'm2', 'Price', 'Spaces', 'Detail', 'Theme', 'Status', 'Notes'];
+
+describe('sheet sync', () => {
+  it('imports website form rows once, then only applies changes', async () => {
+    const store = await setup();
+    const state: SyncState = { orders: {}, landing: {} };
+    const rows = [HEADER, ['16/12/2026', 'Issam', '0612345678', 'Agadir', '', 'Maison', '', '30', '', '', '', '', '', '']];
+    const run = (r: unknown[][]) => syncSheets({ store, ordersClient: null, ordersTab: '', landingClient: fakeClient(r), landingTab: 'Sheet1', state, now: new Date('2026-12-16T10:00:00Z') });
+
+    const first = await run(rows);
+    expect(first.changed).toBe(true);
+    let leads = (await store.list('leads')).filter((l) => l.source === 'form');
+    expect(leads).toHaveLength(1);
+    expect(leads[0]).toMatchObject({ full_name: 'Issam', phone_e164: '+212612345678', stage: 'new' });
+    expect(leads[0].created_at.slice(0, 10)).toBe('2026-12-16');
+
+    const again = await run(rows);
+    expect(again).toMatchObject({ changed: false, summary: 'no changes' });
+    expect((await store.list('leads')).filter((l) => l.source === 'form')).toHaveLength(1);
+
+    const edited = [HEADER, [...rows[1].slice(0, 12), 'waiting', '']];
+    await run(edited);
+    leads = (await store.list('leads')).filter((l) => l.source === 'form');
+    expect(leads).toHaveLength(1);
+    expect(leads[0].stage).toBe('follow_up');
+  });
+
+  it('runs every 5 minutes, off the reminders minute', () => {
+    expect(tasksForMinute(new Date('2025-01-15T10:02:00Z'))).toEqual(['flush', 'sync']);
+    expect(tasksForMinute(new Date('2025-01-15T10:05:00Z'))).not.toContain('sync');
+  });
+
+  it('is off unless configured, and refuses to run without a saved state (no duplicate import)', async () => {
+    expect(sheetSyncConfigured(testEnv())).toBe(false);
+    const env = testEnv({ STORE_DRIVER: 'sheets', GOOGLE_SHEET_ID: 'crm', SYNC_LANDING_SHEET: 'landing', GOOGLE_SERVICE_ACCOUNT_EMAIL: 'sa@x', GOOGLE_PRIVATE_KEY: 'k' });
+    expect(sheetSyncConfigured(env)).toBe(true);
+    const ctx: AppCtx = { env, store: await setup(), now: () => new Date(), waitUntil: () => {} };
+    await expect(runSheetSync(ctx)).rejects.toThrow(/no sync state/);
+  });
+});

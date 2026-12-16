@@ -40,6 +40,13 @@ export interface Env {
   /** Multiply Meta spend by this to convert the ad account currency to the CRM currency (default 1). */
   META_SPEND_FX_RATE?: string;
 
+  /** Google Sheets sync run by the cron Worker every 5 min (see services/sheetSync.ts). Orders tab name, its spreadsheet
+   *  (link or id; default GOOGLE_SHEET_ID), website form spreadsheet (link or id) and its tab (default Sheet1). */
+  SYNC_ORDERS_TAB?: string;
+  SYNC_ORDERS_SHEET?: string;
+  SYNC_LANDING_SHEET?: string;
+  SYNC_LANDING_TAB?: string;
+
   /** PBKDF2 iterations for NEW hashes (existing hashes carry their own count). */
   PBKDF2_ITERATIONS?: string;
 }
