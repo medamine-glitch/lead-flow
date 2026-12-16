@@ -155,7 +155,7 @@ settingsRoutes.post('/capi-test', async (c) => {
 settingsRoutes.post('/meta-ads-sync', async (c) => {
   const app = c.var.app;
   if (!metaAdsConfigured(app.env)) throw badRequest('Meta Ads not configured: set META_ADS_ACCOUNT_ID and META_ADS_TOKEN');
-  const { days } = await json(c, z.object({ days: z.number().int().min(1).max(90).default(7) }));
+  const { days } = await json(c, z.object({ days: z.number().int().min(1).max(400).default(7) }));
   const result = await syncMetaAdSpend(app, { days });
   if (result.written) {
     const { refreshDailyStats } = await import('../services/stats');

@@ -20,6 +20,9 @@ import { Batch } from '../store/Store';
 
 export const META_SYNC_NOTE = 'meta-sync';
 const AD_MAP_KEY = 'meta:admap';
+/** Set once the full history has been imported; until then the scheduled sync looks back HISTORY_DAYS. */
+export const BACKFILL_KEY = 'meta:backfill:v1';
+const HISTORY_DAYS = 400;
 
 export function metaAdsConfigured(env: Env): boolean {
   return !!(env.META_ADS_ACCOUNT_ID && metaAdsToken(env));
@@ -75,7 +78,8 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 
 export async function syncMetaAdSpend(ctx: AppCtx, opts: { days?: number; fetchFn?: typeof fetch } = {}): Promise<SyncResult> {
   if (!metaAdsConfigured(ctx.env)) throw new Error('Meta Ads not configured (META_ADS_ACCOUNT_ID + META_ADS_TOKEN)');
-  const days = Math.min(Math.max(opts.days ?? 3, 1), 90);
+  const backfill = opts.days === undefined && !(await ctx.env.KV.get(BACKFILL_KEY));
+  const days = backfill ? HISTORY_DAYS : Math.min(Math.max(opts.days ?? 3, 1), HISTORY_DAYS);
   const settings = await loadSettings(ctx);
   const now = ctx.now();
   const until = dayKey(now, settings.timezone);
@@ -137,6 +141,7 @@ export async function syncMetaAdSpend(ctx: AppCtx, opts: { days?: number; fetchF
     if (JSON.stringify(merged) !== JSON.stringify(prev)) await ctx.env.KV.put(AD_MAP_KEY, JSON.stringify(merged));
   }
 
+  if (backfill) await ctx.env.KV.put(BACKFILL_KEY, new Date().toISOString());
   return { days, rows: insights.length, written, campaigns: [...touched] };
 }
 
