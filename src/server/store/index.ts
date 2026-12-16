@@ -24,6 +24,12 @@ export async function getStore(env: Env): Promise<Store> {
   return createSheetsStore(env);
 }
 
+/** Local testing only (STORE_DRIVER=memory): replace the in-memory data with a snapshot (see scripts/local-preview.ts). */
+export function loadMemorySnapshot(tables: Record<string, Record<string, unknown>[]>): void {
+  memory = new MemoryStore(tables as never);
+  memoryReady = Promise.resolve();
+}
+
 /** Test helper. */
 export function resetMemoryStore(): void {
   memory = null;

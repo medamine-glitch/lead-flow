@@ -2,7 +2,7 @@ import { pushSubscriptionSchema, reminderCreateSchema, snoozeSchema } from '../.
 import { z } from 'zod';
 import { runCron, type CronTask } from '../cron';
 import { json, requireAdmin, router } from '../hono';
-import { HttpError } from '../lib/http';
+import { HttpError, notFound } from '../lib/http';
 import { timingSafeEqual } from '../lib/crypto';
 import { Batch } from '../store/Store';
 import { sendPushes, subscribe, unsubscribe } from '../services/push';
@@ -59,6 +59,17 @@ internalRoutes.post('/cron', async (c) => {
   if (!c.env.CRON_SECRET || !timingSafeEqual(secret, c.env.CRON_SECRET)) throw new HttpError(401, 'bad cron secret');
   const tasks = (c.req.query('tasks') ?? 'all').split(',') as CronTask[];
   return c.json(await runCron(c.var.app, tasks));
+});
+
+/** Local testing only: load a data snapshot into the in-memory store. Refused unless STORE_DRIVER=memory. */
+internalRoutes.post('/snapshot', async (c) => {
+  if (c.env.STORE_DRIVER !== 'memory') throw notFound();
+  const secret = c.req.header('x-cron-secret') ?? '';
+  if (!c.env.CRON_SECRET || !timingSafeEqual(secret, c.env.CRON_SECRET)) throw new HttpError(401, 'bad cron secret');
+  const { loadMemorySnapshot } = await import('../store');
+  const tables = (await c.req.json()) as Record<string, Record<string, unknown>[]>;
+  loadMemorySnapshot(tables);
+  return c.json({ loaded: Object.fromEntries(Object.entries(tables).map(([k, v]) => [k, v.length])) });
 });
 
 /** Admin: rebuild every daily_stats row from scratch. */
