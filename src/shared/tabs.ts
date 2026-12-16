@@ -60,7 +60,7 @@ export const TABS = {
     appendOnly: false,
     cols: {
       id: 's', lead_code: 's', title: 's', amount: 'n', status: 's', user_id: 's', campaign: 's',
-      source: 's', won_at: 'd', created_at: 'd', updated_at: 'd',
+      source: 's', won_at: 'd', created_at: 'd', updated_at: 'd', items: 'j',
     },
   },
   payments: {

@@ -1,10 +1,12 @@
+import { dayKey } from '../src/shared/time';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/server/app';
 import { resetMemoryLimits } from '../src/server/lib/ratelimit';
 import { resetMemoryStore } from '../src/server/store';
 import { authed, login, testEnv } from './helpers';
 
-const today = () => new Date().toISOString().slice(0, 10);
+/** Today in the app's timezone (the dashboard buckets by Africa/Casablanca days, not UTC). */
+const today = () => dayKey(new Date(), 'Africa/Casablanca');
 
 describe('role enforcement (server-side)', () => {
   beforeEach(() => {

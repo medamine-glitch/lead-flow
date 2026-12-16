@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import type { Deal, Expense, Payment, RecurringExpense, Settings } from '@shared/types';
 import { EXPENSE_CATEGORIES, EXPENSE_LABELS } from '@shared/types';
+import type { ProductCosts, ProductStats } from '@shared/products';
 import { RangePicker, useRange } from '@/components/RangePicker';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -21,6 +22,7 @@ interface FinanceData {
   deals: (Deal & { lead_name: string; paid: number })[];
   payments: (Payment & { lead_name: string })[];
   expenses: Expense[];
+  products: ProductStats;
   totals: { revenue: number; expenses: number; net: number; outstanding: number };
 }
 
@@ -68,13 +70,17 @@ export default function Finance() {
             ))}
           </div>
           <ExpenseBreakdown expenses={data.expenses} />
-          <Tabs defaultValue="deals">
-            <TabsList>
+          <Tabs defaultValue="products">
+            <TabsList className="flex-wrap">
+              <TabsTrigger value="products">Produits</TabsTrigger>
               <TabsTrigger value="deals">{t('finance.deals')} ({data.deals.length})</TabsTrigger>
               <TabsTrigger value="payments">{t('finance.payments')} ({data.payments.length})</TabsTrigger>
-              <TabsTrigger value="expenses">{t('finance.expenses')} ({data.expenses.length})</TabsTrigger>
+              <TabsTrigger value="expenses">{t('finance.expenses')} ({groupExpenses(data.expenses).length})</TabsTrigger>
               <TabsTrigger value="monthly">Monthly costs</TabsTrigger>
             </TabsList>
+            <TabsContent value="products">
+              <Products p={data.products} />
+            </TabsContent>
             <TabsContent value="deals">
               <Table head={['Date', 'Lead', 'Title', 'Status', t('finance.amount'), t('finance.paid'), t('finance.balance')]}>
                 {data.deals.map((d) => (
@@ -105,15 +111,15 @@ export default function Finance() {
             </TabsContent>
             <TabsContent value="expenses">
               <Table head={['Date', t('finance.category'), t('lead.campaign'), 'Note', t('finance.amount'), '']}>
-                {data.expenses.map((e) => (
-                  <tr key={e.id} className="border-t">
+                {groupExpenses(data.expenses).map((e) => (
+                  <tr key={e.id} className="border-t" title={e.parts > 1 ? `${e.parts} lignes (corrections de la feuille) regroupées` : undefined}>
                     <td className="py-2">{dateOnly(e.date)}</td>
                     <td>{EXPENSE_LABELS[e.category] ?? e.category}</td>
                     <td className="text-muted-foreground">{e.campaign}</td>
                     <td className="max-w-64 truncate text-muted-foreground">{e.note}</td>
                     <td className={`text-end font-medium ${e.amount < 0 ? 'text-emerald-600' : ''}`}>{money(e.amount)}</td>
                     <td className="text-end">
-                      {e.amount > 0 && (
+                      {e.amount > 0 && e.parts === 1 && (
                         <Button size="icon-sm" variant="ghost" aria-label="Reverse expense" title="Reverse (append a correction)" onClick={() => confirm('Append a reversal for this expense?') && reverse.mutate(e.id)}>
                           <Undo2 />
                         </Button>
@@ -272,6 +278,150 @@ function MonthlyCosts() {
           ))}
         </ul>
       )}
+    </Card>
+  );
+}
+
+/**
+ * The sheet sync never edits an expense line: a change in the sheet adds a "Correction feuille" line with the
+ * difference. Show one line per order and type (corrections merged); lines that cancel out are hidden.
+ */
+function groupExpenses(expenses: Expense[]): (Expense & { parts: number })[] {
+  const key = (e: Expense) => {
+    const m = e.note.match(/\(ligne (\d+)\)\s*$/);
+    if (!m) return e.id;
+    const who = e.note.replace(/^Correction feuille \(ligne \d+\): /, '').replace(/^(TTC: 20% du profit|TVA) - /, '');
+    return `${e.category}|${who}`;
+  };
+  const groups = new Map<string, Expense & { parts: number }>();
+  for (const e of [...expenses].sort((a, b) => (a.created_at < b.created_at ? -1 : 1))) {
+    const k = key(e);
+    const g = groups.get(k);
+    if (!g) groups.set(k, { ...e, note: e.note.replace(/^Correction feuille \(ligne \d+\): /, ''), parts: 1 });
+    else {
+      g.amount = Math.round((g.amount + e.amount) * 100) / 100;
+      g.parts++;
+      if (e.date < g.date) g.date = e.date;
+    }
+  }
+  return [...groups.values()].filter((g) => g.parts === 1 || Math.abs(g.amount) >= 0.01).sort((a, b) => (a.date < b.date ? 1 : -1));
+}
+
+const fmt = (n: number, d = 0) => n.toLocaleString('fr-FR', { maximumFractionDigits: d });
+const COLOR_DOT: Record<string, string> = { noir: '#111827', gris: '#9ca3af', bleu: '#2563eb', 'bleu ciel': '#7dd3fc', rouge: '#dc2626', jaune: '#facc15', orange: '#f97316', vert: '#16a34a', beige: '#d6c3a5', blanc: '#f9fafb', marron: '#78350f' };
+
+function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
+  return (
+    <Card className="p-4">
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className="tabular mt-1 text-xl font-semibold">{value}</p>
+      {sub && <p className="mt-0.5 text-xs text-muted-foreground">{sub}</p>}
+    </Card>
+  );
+}
+
+function Products({ p }: { p: ProductStats }) {
+  const { data } = useQuery({ queryKey: ['settings'], queryFn: () => api<{ settings: Settings }>('/settings') });
+  const costs = data?.settings.product_costs;
+  const top = p.colors[0];
+  if (!p.orders) return <Card className="p-4 text-sm text-muted-foreground">Aucune commande avec des dalles sur cette période.</Card>;
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-xs text-muted-foreground">
+        {p.orders} commandes ({p.confirmed} confirmées, {p.open} en cours), d’après la feuille des commandes.
+      </p>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat label="Dalles vendues" value={fmt(p.tiles)} sub={`${fmt(p.m2, 2)} m²`} />
+        <Stat label="Plinthes (Q bande)" value={fmt(p.plinthes)} />
+        <Stat label="Angles (Q par coin)" value={fmt(p.angles)} />
+        <Stat label="Couleur la plus vendue" value={top ? top.color.toUpperCase() : '—'} sub={top ? `${fmt(top.tiles)} dalles · ${fmt(top.m2, 2)} m²` : undefined} />
+      </div>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat label="Vendu (prix final + avance)" value={money(p.sold)} />
+        <Stat label="Mafloor prix (avec livraison)" value={money(p.mafloor)} sub={`Produits ${money(p.mafloor - p.delivery)} · Livraison ${money(p.delivery)}`} />
+        <Stat label="Profit (vendu − mafloor prix)" value={money(p.profit)} />
+        <Stat
+          label="Coût d’achat (prix Mafloor)"
+          value={money(p.cost.total)}
+          sub={`Dalles ${money(p.cost.tiles)} · Plinthes ${money(p.cost.plinthes)} · Angles ${money(p.cost.angles)}`}
+        />
+      </div>
+      <div className="grid gap-3 lg:grid-cols-2">
+        <Card className="overflow-x-auto p-3">
+          <p className="mb-2 text-sm font-medium">Par couleur</p>
+          <table className="tabular w-full text-sm">
+            <thead className="text-xs text-muted-foreground">
+              <tr><th className="py-1 text-start font-medium">Couleur</th><th className="text-end font-medium">Dalles</th><th className="text-end font-medium">m²</th><th className="text-end font-medium">Coût d’achat</th></tr>
+            </thead>
+            <tbody>
+              {p.colors.map((c) => (
+                <tr key={c.color} className="border-t">
+                  <td className="py-1.5"><span className="me-2 inline-block size-3 rounded-full border align-middle" style={{ background: COLOR_DOT[c.color] ?? '#ccc' }} />{c.color.toUpperCase()}</td>
+                  <td className="text-end">{fmt(c.tiles)}</td>
+                  <td className="text-end">{fmt(c.m2, 2)}</td>
+                  <td className="text-end">{money(c.cost)}</td>
+                </tr>
+              ))}
+              {p.unknownColorTiles > 0 && (
+                <tr className="border-t text-muted-foreground">
+                  <td className="py-1.5">Couleur non précisée</td>
+                  <td className="text-end">{fmt(p.unknownColorTiles)}</td>
+                  <td className="text-end">{fmt(p.unknownColorTiles / (costs?.tiles_per_m2 || 6.25), 2)}</td>
+                  <td className="text-end">{money(p.unknownColorTiles * (costs?.tile ?? 19.2))}</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </Card>
+        <Card className="overflow-x-auto p-3">
+          <p className="mb-2 text-sm font-medium">Plus grande surface par client</p>
+          <table className="tabular w-full text-sm">
+            <thead className="text-xs text-muted-foreground">
+              <tr><th className="py-1 text-start font-medium">Client</th><th className="text-end font-medium">Commandes</th><th className="text-end font-medium">Dalles</th><th className="text-end font-medium">m²</th></tr>
+            </thead>
+            <tbody>
+              {p.topClients.map((c) => (
+                <tr key={c.lead_code} className="border-t">
+                  <td className="py-1.5 font-medium">{c.name}</td>
+                  <td className="text-end">{c.orders}</td>
+                  <td className="text-end">{fmt(c.tiles)}</td>
+                  <td className="text-end">{fmt(c.m2, 2)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+      </div>
+      {costs && <CostsEditor costs={costs} />}
+    </div>
+  );
+}
+
+function CostsEditor({ costs }: { costs: ProductCosts }) {
+  const qc = useQueryClient();
+  const [f, setF] = useState({ tile: String(costs.tile), tiles_per_m2: String(costs.tiles_per_m2), plinthe: String(costs.plinthe), angle: String(costs.angle) });
+  const save = useMutation({
+    mutationFn: () => api('/settings', { method: 'PATCH', body: { product_costs: { tile: Number(f.tile), tiles_per_m2: Number(f.tiles_per_m2), plinthe: Number(f.plinthe), angle: Number(f.angle) } } }),
+    onSuccess: () => {
+      toast.success('Prix enregistrés');
+      qc.invalidateQueries({ queryKey: ['settings'] });
+      qc.invalidateQueries({ queryKey: ['finance'] });
+    },
+  });
+  const m2 = Number(f.tile) * Number(f.tiles_per_m2);
+  return (
+    <Card className="p-3 text-sm">
+      <p className="mb-2 font-medium">Prix d’achat Mafloor</p>
+      <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+        {([['tile', 'Dalle (dh)'], ['tiles_per_m2', 'Dalles par m²'], ['plinthe', 'Plinthe (dh)'], ['angle', 'Angle (dh)']] as const).map(([k, label]) => (
+          <div key={k} className="flex flex-col gap-1">
+            <Label htmlFor={`pc-${k}`}>{label}</Label>
+            <Input id={`pc-${k}`} type="number" step="0.01" min={0} className="w-28" value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} />
+          </div>
+        ))}
+        <p className="pb-2 text-muted-foreground">= {fmt(m2, 2)} dh / m²</p>
+        <Button type="submit" size="sm" disabled={save.isPending}>Enregistrer</Button>
+      </form>
     </Card>
   );
 }

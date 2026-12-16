@@ -73,3 +73,37 @@ describe('orders TVA', () => {
   it('"oui" or any text is ignored (only a number counts)', async () => expect(await run('oui')).toBe(0));
   it('empty or 0 means no TVA', async () => expect(await run('0')).toBe(0));
 });
+
+describe('orders products (rules v2)', () => {
+  const OH = ['DATE', 'NOM DU CLIENT', 'NUMERO DE TELEPHONE', 'VILLE', 'PLINTHE ET ANGLE', 'QUANTITÉ PAR DALLE', 'MONTANT TOTAL', 'AVANCE', 'pr LIVRAISON', 'tva', 'mafloor prix', 'Prix final', 'STATUT COMMANDE', 'REF', 'Q BANDE', 'Q PAR COIN', 'NOIR', 'GRIS', 'BLEU CIEL'];
+  it('splits mafloor prix (which includes livraison), and reads tiles, colours, plinthes and angles', async () => {
+    const store = await setup();
+    const state: SyncState = { orders: {}, landing: {} };
+    const rows = [OH, ['05/12/2026', 'Mohamed', '0699352569', 'Casa', '126', '312', '', '1500', '70', '', '6000', '7340', 'Confirmer', 'R1', '57 m + 57 f (2 gratuit)', '12', '132', '76', '104']];
+    const res = await syncSheets({ store, ordersClient: fakeClient(rows), ordersTab: 'Feuille 1', landingClient: null, landingTab: '', state, now: new Date('2026-12-16T10:00:00Z') });
+    expect(res.summary).toContain('rules v2');
+    expect(state.v).toBe(2);
+    const exp = await store.list('expenses');
+    const sum = (cat: string) => exp.filter((e) => e.category === cat).reduce((a, e) => a + e.amount, 0);
+    expect(sum('mafloor')).toBe(5930);
+    expect(sum('delivery')).toBe(70);
+    const deal = (await store.list('deals'))[0];
+    expect(deal.items).toMatchObject({ tiles: 312, plinthes: 114, angles: 12, colors: { noir: 132, gris: 76, 'bleu ciel': 104 } });
+  });
+
+  it('upgrading an old state recomputes orders without adding notes', async () => {
+    const store = await setup();
+    const state: SyncState = { orders: {}, landing: {} };
+    const rows = [OH, ['05/12/2026', 'Hasan', '0655952292', 'Fes', '', '12', '', '', '35', '', '275', '324', 'Confirmer', 'R2', '', '', '', '12', '']];
+    const go = () => syncSheets({ store, ordersClient: fakeClient(rows), ordersTab: 'Feuille 1', landingClient: null, landingTab: '', state, now: new Date('2026-12-16T10:00:00Z') });
+    await go();
+    state.v = 1; // pretend it was written by the old rules (full mafloor booked)
+    for (const o of Object.values(state.orders)) o.exp.mafloor = 275;
+    const notes = (await store.list('notes')).length;
+    await go();
+    expect((await store.list('notes')).length).toBe(notes);
+    expect(Object.values(state.orders)[0].exp.mafloor).toBe(240); // 275 mafloor prix - 35 livraison
+    const fix = (await store.list('expenses')).find((e) => e.amount < 0);
+    expect(fix).toMatchObject({ category: 'mafloor', amount: -35, date: '2026-12-05' }); // correction on the order's date
+  });
+});

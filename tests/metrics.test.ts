@@ -34,7 +34,7 @@ describe('buildDailyStats + kpis', () => {
     { id: '2', lead_code: 'A', user_id: 'u', outcome: 'interested', note: '', next_followup_at: '', created_at: '2025-01-10T15:00:00Z' },
     { id: '3', lead_code: 'C', user_id: 'u', outcome: 'became_client', note: '', next_followup_at: '', created_at: '2025-01-10T15:00:00Z' },
   ];
-  const deals: Deal[] = [{ id: 'd1', lead_code: 'C', title: '', amount: 5000, status: 'won', user_id: 'u', campaign: 'promo', source: 'form', won_at: '2025-01-10T15:00:00Z', created_at: '', updated_at: '' }];
+  const deals: Deal[] = [{ id: 'd1', lead_code: 'C', title: '', amount: 5000, status: 'won', user_id: 'u', campaign: 'promo', source: 'form', won_at: '2025-01-10T15:00:00Z', created_at: '', updated_at: '', items: null }];
   const payments: Payment[] = [{ id: 'p1', deal_id: 'd1', lead_code: 'C', amount: 2000, method: 'cash', paid_at: '2025-01-10T15:00:00Z', note: '', user_id: 'u', created_at: '' }];
   const expenses: Expense[] = [
     { id: 'e1', category: 'ads', amount: 1000, campaign: 'promo', date: '2025-01-10', note: '', user_id: 'u', created_at: '' },

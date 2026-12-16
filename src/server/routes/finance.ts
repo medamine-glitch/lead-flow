@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { newId } from '../../shared/ids';
 import { campaignSchema, expenseSchema, paymentSchema, rangeSchema } from '../../shared/schemas';
 import { inRange, outstandingBalance } from '../../shared/metrics';
+import { productStats } from '../../shared/products';
 import { dayKey } from '../../shared/time';
 import { loadSettings } from '../context';
 import { json, requireAdmin, router } from '../hono';
@@ -20,7 +21,8 @@ function range(c: { req: { query: (k: string) => string | undefined } }) {
 financeRoutes.get('/', async (c) => {
   const { from, to } = range(c);
   const app = c.var.app;
-  const tz = (await loadSettings(app)).timezone;
+  const settings = await loadSettings(app);
+  const tz = settings.timezone;
   const t = await app.store.listMany(['deals', 'payments', 'expenses', 'leads'] as const);
   const names = new Map(t.leads.map((l) => [l.code, l.full_name || l.phone_e164]));
   const paidByDeal = new Map<string, number>();
@@ -36,7 +38,9 @@ financeRoutes.get('/', async (c) => {
   const expenses = t.expenses.filter((e) => inRange(e.date, from, to)).sort((a, b) => (a.date < b.date ? 1 : -1));
   const revenue = payments.reduce((a, p) => a + p.amount, 0);
   const spent = expenses.reduce((a, e) => a + e.amount, 0);
-  return c.json({ deals, payments, expenses, totals: { revenue, expenses: spent, net: revenue - spent, outstanding: outstandingBalance(t.deals, t.payments) } });
+  const inPeriod = t.deals.filter((d) => inRange(dayKey(d.won_at || d.created_at, tz), from, to));
+  const products = productStats(inPeriod, (code) => names.get(code) ?? '', settings.product_costs);
+  return c.json({ deals, payments, expenses, products, totals: { revenue, expenses: spent, net: revenue - spent, outstanding: outstandingBalance(t.deals, t.payments) } });
 });
 
 export const paymentRoutes = router();

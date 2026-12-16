@@ -17,7 +17,9 @@ import { Batch, type Store } from '../store/Store';
 
 export interface OrderState { h: string; lead: string; deal: string; amount: number; won: boolean; paid: number; exp: Record<string, number> }
 export interface SubState { h: string; status: string; lead: string }
-export interface SyncState { orders: Record<string, OrderState>; landing: Record<string, SubState> }
+export interface SyncState { orders: Record<string, OrderState>; landing: Record<string, SubState>; /** rules version; older states get every order recomputed once, silently */ v?: number }
+/** Bump when the money/product rules change so existing orders are recomputed (v2: mafloor prix includes livraison, products). */
+export const SYNC_RULES_VERSION = 2;
 
 export interface SyncOptions {
   store: Store;
@@ -56,6 +58,8 @@ const stageOfStatus = (s: string) => {
 };
 const PALETTE = ['#0ea5e9', '#f59e0b', '#8b5cf6', '#10b981', '#ef4444', '#14b8a6', '#6366f1', '#f97316', '#84cc16', '#ec4899', '#64748b', '#a855f7', '#22c55e', '#eab308', '#06b6d4'];
 const round2 = (n: number) => Math.round(n * 100) / 100;
+/** Pieces in a free-text quantity: "8 m + 8f" -> 16, "36 + 1 (gratuite ...)" -> 37; text in parentheses is ignored. */
+export const pieces = (s: string) => (s.replace(/\([^)]*\)?/g, ' ').match(/\d+(?:[.,]\d+)?/g) ?? []).reduce((a, x) => a + Number(x.replace(',', '.')), 0);
 const hash = (v: unknown) => createHash('sha1').update(JSON.stringify(v)).digest('hex').slice(0, 16);
 
 /** Sheet date: serial (days since 1899-12-30, Casablanca time UTC+1) or dd/mm/yyyy (noon). */
@@ -135,7 +139,8 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
       bande: col('Q BANDE'), coin: col('Q PAR COIN'),
     };
     if (C.name < 0 || C.phone < 0) throw new Error(`'${ORDERS_TAB}': columns NOM DU CLIENT / NUMERO DE TELEPHONE not found`);
-    const colours = ['NOIR', 'GRIS', 'BLEU', 'ROUGE', 'VERT', 'BEIGE', 'BLANC', 'MARRON'].map((n) => ({ n, i: header.indexOf(n) })).filter((x) => x.i >= 0);
+    const colours = ['NOIR', 'GRIS', 'BLEU', 'BLEU CIEL', 'ROUGE', 'JAUNE', 'ORANGE', 'VERT', 'BEIGE', 'BLANC', 'MARRON'].map((n) => ({ n, i: header.indexOf(n) })).filter((x) => x.i >= 0);
+    const migrate = (state.v ?? 1) < SYNC_RULES_VERSION;
     const seen = new Map<string, number>();
     const present = new Set<string>();
     for (let i = 1; i < rows.length; i++) {
@@ -152,7 +157,7 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
       present.add(key);
       const h = hash(r);
       const prev = state.orders[key];
-      if (prev && prev.h === h) continue;
+      if (prev && prev.h === h && !migrate) continue;
 
       const phone = normalizePhone(raw) ?? '';
       const at = toIso(cell(r, C.date), false) || now;
@@ -174,9 +179,10 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
         if (!mafloor) warnings.push(`commandes ligne ${lineNo} (${who}): pas de prix mafloor`);
         if (mafloor > Math.max(amount, 1) * 1.5) warnings.push(`commandes ligne ${lineNo} (${who}): mafloor ${cell(r, C.mafloor)} > prix+avance ${amount}, depenses ignorees`);
         else {
-          exp.mafloor = mafloor;
+          // mafloor prix already includes the delivery: split it so both show, without counting delivery twice
           exp.delivery = livraison;
-          profit = amount - mafloor - livraison;
+          exp.mafloor = mafloor ? round2(Math.max(mafloor - livraison, 0)) : 0;
+          profit = amount - (mafloor || livraison);
           if (ttc) { exp.tva = round2(num(r, C.tva)); profit -= exp.tva; }
         }
       } else payAmount = advance;
@@ -200,6 +206,11 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
         cell(r, C.deliveryStatus) && `Livraison statut: ${cell(r, C.deliveryStatus)}`,
         cell(r, C.payMode) && `Paiement: ${cell(r, C.payMode)}`,
       ].filter(Boolean).join('\n');
+      const colorPieces: Record<string, number> = {};
+      for (const c of colours) { const q = pieces(cell(r, c.i)); if (q) colorPieces[c.n.toLowerCase()] = q; }
+      const angles = pieces(cell(r, C.coin));
+      const plinthes = cell(r, C.bande) ? pieces(cell(r, C.bande)) : Math.max(pieces(cell(r, C.plinthe)) - angles, 0);
+      const items = { tiles: pieces(cell(r, C.qty)), colors: colorPieces, plinthes, angles, mafloor, delivery: livraison, price, advance };
       const method = payMethod(cell(r, C.payMode));
       const payNote = isWon ? (advance ? `Prix final ${price} + avance ${advance}` : '') : 'Avance';
 
@@ -221,7 +232,7 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
         }
         const deal = b.append('deals', {
           id: newId('dl_'), lead_code: lead.code, title: ref ? `Commande ${ref}` : 'Commande', amount, status: isWon ? 'won' : 'open',
-          user_id: admin.id, campaign: '', source: lead.source, won_at: isWon ? at : '', created_at: at, updated_at: now,
+          user_id: admin.id, campaign: '', source: lead.source, won_at: isWon ? at : '', created_at: at, updated_at: now, items,
         });
         const st: OrderState = { h, lead: lead.code, deal: deal.id, amount, won: isWon, paid: 0, exp: {} };
         book(st, payAmount, exp, method, payNote, at, day, who, '');
@@ -231,14 +242,14 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
         stats.ordersNew++;
       } else {
         // edited order: update what it produced
-        b.update('deals', prev.deal, { amount, status: isWon ? 'won' : 'open', title: ref ? `Commande ${ref}` : 'Commande', won_at: isWon ? at : '', updated_at: now });
+        b.update('deals', prev.deal, { amount, status: isWon ? 'won' : 'open', title: ref ? `Commande ${ref}` : 'Commande', won_at: isWon ? at : '', updated_at: now, items });
         book(prev, payAmount, exp, method, payNote, at, day, who, `Correction feuille (ligne ${lineNo}): `);
-        b.append('notes', { id: newId('n_'), lead_code: prev.lead, user_id: admin.id, body: `Mise a jour depuis la feuille\n${noteBody}`, created_at: now });
+        if (prev.h !== h) b.append('notes', { id: newId('n_'), lead_code: prev.lead, user_id: admin.id, body: `Mise a jour depuis la feuille\n${noteBody}`, created_at: now });
         const lead = leadByCode.get(prev.lead);
         if (lead && isWon && !prev.won && lead.stage !== 'won') patchLead(lead.code, { stage: 'won', last_outcome: 'became_client', next_followup_at: '', lost_reason: '' });
         Object.assign(prev, { h, amount, won: isWon });
         touchedLeads.add(prev.lead);
-        stats.ordersChanged++;
+        if (prev.h !== h) stats.ordersChanged++;
       }
     }
     // rows removed from the sheet
@@ -368,8 +379,10 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
     }
   }
 
-  const changes = Object.values(stats).some((v) => v > 0);
-  const summary = `orders +${stats.ordersNew} ~${stats.ordersChanged} -${stats.ordersRemoved} | website +${stats.subsNew} ~${stats.subsChanged} -${stats.subsRemoved} | new leads ${stats.leadsNew} | new outcomes ${stats.outcomesNew}`;
+  const migrated = !!ordersClient && ORDERS_TAB !== '' && (state.v ?? 1) < SYNC_RULES_VERSION;
+  if (migrated && !opts.dry) state.v = SYNC_RULES_VERSION;
+  const changes = migrated || Object.values(stats).some((v) => v > 0);
+  const summary = `${migrated ? 'rules v' + SYNC_RULES_VERSION + ' applied | ' : ''}orders +${stats.ordersNew} ~${stats.ordersChanged} -${stats.ordersRemoved} | website +${stats.subsNew} ~${stats.subsChanged} -${stats.subsRemoved} | new leads ${stats.leadsNew} | new outcomes ${stats.outcomesNew}`;
   if (!changes) return { changed: false, summary: 'no changes', warnings };
   if (opts.dry) return { changed: false, summary: `${summary} (dry run, nothing written)`, warnings };
   const res = await b.commit();

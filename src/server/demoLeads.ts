@@ -126,7 +126,7 @@ export function seedDemoLeads(b: Batch, now: Date): void {
         const amount = pick([2500, 3500, 4800, 6000, 9000, 12000]);
         lead.deal_value = amount;
         const dealId = `dl_${seq}`;
-        deals.push({ id: dealId, lead_code: code, title: lead.service_interest, amount, status: 'won', user_id: assignee, campaign: lead.campaign, source: lead.source, won_at: lead.last_call_at, created_at: lead.last_call_at, updated_at: lead.last_call_at });
+        deals.push({ id: dealId, lead_code: code, title: lead.service_interest, amount, status: 'won', user_id: assignee, campaign: lead.campaign, source: lead.source, won_at: lead.last_call_at, created_at: lead.last_call_at, updated_at: lead.last_call_at, items: null });
         const paid = r() < 0.6 ? amount : Math.round(amount * 0.4);
         payments.push({ id: `p_${seq}`, deal_id: dealId, lead_code: code, amount: paid, method: pick(['cash', 'transfer', 'card']), paid_at: lead.last_call_at, note: paid < amount ? 'Deposit' : '', user_id: assignee, created_at: lead.last_call_at });
       } else if (o === 'not_interested' || o === 'wrong_number' || o === 'didnt_like_service') {

@@ -1,3 +1,4 @@
+import { DEFAULT_PRODUCT_COSTS, type ProductCosts } from './products';
 import type { RowOf } from './tabs';
 
 export type Lead = RowOf<'leads'>;
@@ -130,6 +131,8 @@ export interface Settings {
   count_form_leads: boolean;
   /** Agents see every lead, follow-up and chat (small team); reminders go to every active user. */
   agents_see_all: boolean;
+  /** Mafloor purchase prices used in Finance → Products. */
+  product_costs: ProductCosts;
   recurring_expenses: RecurringExpense[];
   round_robin: boolean;
   default_assignee: string;
@@ -150,6 +153,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   count_form_leads: true,
   agents_see_all: false,
+  product_costs: DEFAULT_PRODUCT_COSTS,
   recurring_expenses: [],
   round_robin: true,
   default_assignee: '',
