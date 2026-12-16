@@ -38,7 +38,7 @@ const en = {
   'stats.booked': 'Booked', 'stats.vsPrev': 'vs previous period', 'stats.leadsPerDay': 'Leads per day', 'stats.revVsExp': 'Revenue vs expenses',
   'stats.funnel': 'Funnel', 'stats.lostReasons': 'Lost reasons', 'stats.bestCampaigns': 'Campaigns', 'stats.byHour': 'Leads by hour',
   'stats.leaderboard': 'Agent leaderboard', 'stats.byDay': 'Leads by weekday',
-  'range.7d': 'Last 7 days', 'range.30d': 'Last 30 days', 'range.month': 'This month', 'range.lastMonth': 'Last month', 'range.90d': 'Last 90 days',
+  'range.7d': 'Last 7 days', 'range.30d': 'Last 30 days', 'range.month': 'This month', 'range.lastMonth': 'Last month', 'range.90d': 'Last 90 days', 'range.year': 'This year', 'range.all': 'All time',
   'finance.deals': 'Deals', 'finance.payments': 'Payments', 'finance.expenses': 'Expenses', 'finance.addPayment': 'Add payment',
   'finance.addExpense': 'Add expense', 'finance.category': 'Category', 'finance.amount': 'Amount', 'finance.method': 'Method',
   'finance.date': 'Date', 'finance.paid': 'Paid', 'finance.balance': 'Balance', 'finance.newDeal': 'New deal',

@@ -4,13 +4,15 @@ import { Select } from '@/components/ui/input';
 import { todayKey } from '@/lib/format';
 import { useI18n, type TKey } from '@/lib/i18n';
 
-export type Preset = '7d' | '30d' | 'month' | 'lastMonth' | '90d';
+export type Preset = '7d' | '30d' | 'month' | 'lastMonth' | '90d' | 'year' | 'all';
 const PRESETS: { id: Preset; label: TKey }[] = [
   { id: '7d', label: 'range.7d' },
   { id: '30d', label: 'range.30d' },
   { id: 'month', label: 'range.month' },
   { id: 'lastMonth', label: 'range.lastMonth' },
   { id: '90d', label: 'range.90d' },
+  { id: 'year', label: 'range.year' },
+  { id: 'all', label: 'range.all' },
 ];
 
 function shift(day: string, n: number): string {
@@ -24,6 +26,10 @@ export function presetRange(p: Preset): { from: string; to: string } {
       return { from: shift(today, -6), to: today };
     case '90d':
       return { from: shift(today, -89), to: today };
+    case 'year':
+      return { from: today.slice(0, 4) + '-01-01', to: today };
+    case 'all':
+      return { from: '2000-01-01', to: today };
     case 'month':
       return { from: today.slice(0, 8) + '01', to: today };
     case 'lastMonth': {
