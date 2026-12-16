@@ -117,7 +117,7 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
     for (const [cat, v] of Object.entries(exp)) {
       const d = round2(v - (st.exp[cat] || 0));
       if (d === 0) continue;
-      b.append('expenses', { id: newId('e_'), category: cat, amount: d, campaign: '', date: day, note: prefix + (cat === 'tva' ? `TTC: 20% du profit - ${who}` : who), user_id: admin.id, created_at: at });
+      b.append('expenses', { id: newId('e_'), category: cat, amount: d, campaign: '', date: day, note: prefix + (cat === 'tva' ? `TVA - ${who}` : who), user_id: admin.id, created_at: at });
       st.exp[cat] = round2(v);
     }
   };
@@ -178,7 +178,10 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
           exp.mafloor = mafloor;
           exp.delivery = livraison;
           profit = amount - mafloor - livraison;
-          if (ttc && profit > 0) { exp.tva = round2(profit * 0.2); profit -= exp.tva; }
+          // tva column: a number = the TVA amount itself; "oui" = 20% of the profit
+          const tvaAmount = num(r, C.tva);
+          if (tvaAmount > 0) { exp.tva = round2(tvaAmount); profit -= exp.tva; }
+          else if (ttc && profit > 0) { exp.tva = round2(profit * 0.2); profit -= exp.tva; }
         }
       } else payAmount = advance;
 
@@ -233,7 +236,7 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
       } else {
         // edited order: update what it produced
         b.update('deals', prev.deal, { amount, status: isWon ? 'won' : 'open', title: ref ? `Commande ${ref}` : 'Commande', won_at: isWon ? at : '', updated_at: now });
-        book(prev, payAmount, exp, method, payNote, now, now.slice(0, 10), who, `Correction feuille (ligne ${lineNo}): `);
+        book(prev, payAmount, exp, method, payNote, at, day, who, `Correction feuille (ligne ${lineNo}): `);
         b.append('notes', { id: newId('n_'), lead_code: prev.lead, user_id: admin.id, body: `Mise a jour depuis la feuille\n${noteBody}`, created_at: now });
         const lead = leadByCode.get(prev.lead);
         if (lead && isWon && !prev.won && lead.stage !== 'won') patchLead(lead.code, { stage: 'won', last_outcome: 'became_client', next_followup_at: '', lost_reason: '' });

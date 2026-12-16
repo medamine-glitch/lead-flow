@@ -108,8 +108,8 @@ sheet, e.g. `Feuille 1`) and/or `SYNC_LANDING_SHEET` (link or id of the website 
 default `Sheet1`; share it with the service account too). START-SHARE then runs `scripts/sync-sheets.ts` every 5 minutes
 (log: `deploy\data\sync.log`): new rows become leads/deals/notes, edited rows are updated (payments, expenses and notes
 are append-only, so a correction entry with the difference is added), removed rows cancel their deal. Confirmed orders:
-payment = Prix final + avance; expenses = mafloor prix + livraison, and 20% of the profit as `tva` when the tva column
-holds `oui` or a non-zero number. Website statuses become outcomes (Settings → Outcomes). First run on existing data:
+payment = Prix final + avance; expenses = mafloor prix + livraison, and `tva`: the tva column's amount when it holds a
+number, or 20% of the profit when it says `oui`. Corrections are dated on the order's date. Website statuses become outcomes (Settings → Outcomes). First run on existing data:
 `npm run sync-sheets -- --rebuild --yes` (deletes all CRM rows except users/stages/outcomes/settings, then imports).
 `SYNC_ORDERS_SHEET` (link or id) reads the orders tab from another spreadsheet than the CRM tabs (default: the CRM sheet).
 

@@ -59,3 +59,17 @@ describe('sheet sync', () => {
     await expect(runSheetSync(ctx)).rejects.toThrow(/no sync state/);
   });
 });
+
+describe('orders TVA', () => {
+  const OH = ['DATE', 'NOM DU CLIENT', 'NUMERO DE TELEPHONE', 'VILLE', 'MONTANT TOTAL', 'AVANCE', 'pr LIVRAISON', 'tva', 'mafloor prix', 'Prix final', 'STATUT COMMANDE', 'REF'];
+  const run = async (tva: string) => {
+    const store = await setup();
+    const state: SyncState = { orders: {}, landing: {} };
+    const rows = [OH, ['05/12/2026', 'Asaad', '0669399959', 'Fes', '', '', '260', tva, '7384', '8424', 'Confirmer', 'X1']];
+    await syncSheets({ store, ordersClient: fakeClient(rows), ordersTab: 'Feuille 1', landingClient: null, landingTab: '', state, now: new Date('2026-12-16T10:00:00Z') });
+    return (await store.list('expenses')).filter((e) => e.category === 'tva').reduce((a, e) => a + e.amount, 0);
+  };
+  it('uses the amount written in the tva column', async () => expect(await run('260')).toBe(260));
+  it('"oui" means 20% of the profit', async () => expect(await run('oui')).toBe(156));
+  it('empty or 0 means no TVA', async () => expect(await run('0')).toBe(0));
+});

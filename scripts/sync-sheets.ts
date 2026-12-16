@@ -8,7 +8,7 @@
  *     mafloor prix, Prix final, STATUT COMMANDE, MODE PAIEMENT, REF, STATUT LIVRAISON, ...).
  *     -> one lead per client (by phone), one deal + one note per order. Confirmed orders ("Confirmer"):
  *        payment = Prix final + AVANCE; expenses = mafloor prix (mafloor) and pr LIVRAISON (delivery);
- *        when "tva" holds "oui" or a number other than 0 the order is TTC and 20% of its profit is a tva
+ *        tva: a number in "tva" is the TVA amount itself; "oui" means 20% of the profit is a tva
  *        expense. Finance then shows profit HT = Prix final - mafloor - livraison + avance, TTC = HT - 20%.
  *        Open orders record only their AVANCE.
  *  2. Website form sheet (SYNC_LANDING_SHEET = link or id, tab SYNC_LANDING_TAB, default Sheet1):
