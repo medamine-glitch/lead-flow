@@ -6,7 +6,7 @@ import { useBoot } from '@/hooks/useBoot';
 import { cn } from '@/lib/utils';
 import { FollowupText, OutcomeBadge, SourceIcon } from './bits';
 
-export function LeadCardView({ lead, onOpen, onLogCall, dragging }: { lead: LeadCard; onOpen: () => void; onLogCall?: () => void; dragging?: boolean }) {
+export function LeadCardView({ lead, onOpen, onLogCall, dragging, footer }: { lead: LeadCard; onOpen: () => void; onLogCall?: () => void; dragging?: boolean; footer?: React.ReactNode }) {
   const { userName } = useBoot();
   const assignee = userName(lead.assigned_to);
   return (
@@ -70,6 +70,11 @@ export function LeadCardView({ lead, onOpen, onLogCall, dragging }: { lead: Lead
           {assignee && <Avatar name={assignee} className="size-5 text-[9px]" />}
         </span>
       </div>
+      {footer && (
+        <div onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} className="-mx-3 -mb-3 border-t px-3 py-2">
+          {footer}
+        </div>
+      )}
     </div>
   );
 }

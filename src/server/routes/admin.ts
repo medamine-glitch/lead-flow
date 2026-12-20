@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { outcomeSchema, stageSchema, userCreateSchema, userPatchSchema } from '../../shared/schemas';
+import { outcomeSchema, rangeSchema, stageSchema, userCreateSchema, userPatchSchema } from '../../shared/schemas';
 import { TAB_NAMES } from '../../shared/tabs';
 import { DEFAULT_SETTINGS } from '../../shared/types';
 import { loadSettings } from '../context';
@@ -14,11 +14,17 @@ import { metaAdsConfigured, syncMetaAdSpend } from '../services/metaAds';
 import { upsertSetting } from '../services/leads';
 import { pendingCount } from '../store/retryQueue';
 import { createUser, listAllUsers, updateUser } from '../services/users';
+import { agentStats } from '../services/agentStats';
 
 export const teamRoutes = router();
 teamRoutes.use('*', requireAdmin);
 teamRoutes.get('/', async (c) => c.json({ users: await listAllUsers(c.var.app) }));
 teamRoutes.post('/', async (c) => c.json({ user: await createUser(c.var.app, await json(c, userCreateSchema)) }, 201));
+/** One agent's calls, outcomes, leads by stage, wins and open follow-ups for the period (Team › agent). */
+teamRoutes.get('/:id/stats', async (c) => {
+  const { from, to } = rangeSchema.parse({ from: c.req.query('from'), to: c.req.query('to') });
+  return c.json(await agentStats(c.var.app, c.req.param('id'), from, to));
+});
 teamRoutes.patch('/:id', async (c) => c.json({ user: await updateUser(c.var.app, c.req.param('id'), await json(c, userPatchSchema)) }));
 
 /** Any signed-in user: own locale / password. */

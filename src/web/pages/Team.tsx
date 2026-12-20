@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { KeyRound, Plus, UserCheck, UserX } from 'lucide-react';
+import { BarChart3, ChevronRight, KeyRound, Plus, UserCheck, UserX } from 'lucide-react';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -48,20 +49,26 @@ export default function Team() {
           <Plus /> {t('common.add')}
         </Button>
       </header>
-      <p className="text-sm text-muted-foreground">New leads are distributed round-robin between active agents (Settings › General). Deactivating a user signs them out everywhere.</p>
+      <p className="text-sm text-muted-foreground">New leads are distributed round-robin between active agents (Settings › General). Deactivating a user signs them out everywhere. Click a person to see their calls and statistics.</p>
       {isLoading && <Skeleton className="h-40" />}
       <Card className="divide-y">
         {data?.users.map((u) => (
           <div key={u.id} className="flex flex-wrap items-center gap-3 p-4">
-            <Avatar name={u.name} />
-            <div className="min-w-0 flex-1">
-              <p className="flex items-center gap-2 font-medium">
-                {u.name} {!u.active && <Badge variant="secondary">inactive</Badge>}
-              </p>
-              <p className="truncate text-xs text-muted-foreground">
-                {u.email} · since {dateOnly(u.created_at)}
-              </p>
-            </div>
+            <Link to={`/team/${u.id}`} className="group flex min-w-0 flex-1 items-center gap-3 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title="See this person's calls and statistics">
+              <Avatar name={u.name} />
+              <div className="min-w-0 flex-1">
+                <p className="flex items-center gap-2 font-medium group-hover:text-primary">
+                  {u.name} {!u.active && <Badge variant="secondary">inactive</Badge>}
+                </p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {u.email} · since {dateOnly(u.created_at)}
+                </p>
+              </div>
+              <span className="hidden items-center gap-1 text-xs text-muted-foreground group-hover:text-primary sm:inline-flex">
+                <BarChart3 className="size-3.5" /> Stats
+              </span>
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+            </Link>
             <Select value={u.role} className="w-28" onChange={(e) => patch.mutate({ id: u.id, body: { role: e.target.value } })} aria-label="Role" disabled={u.id === boot.user.id}>
               <option value="agent">agent</option>
               <option value="admin">admin</option>
