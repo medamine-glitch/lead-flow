@@ -87,7 +87,7 @@ describe('inbound messages', () => {
     const leads = await c.store.list('leads');
     expect(leads).toHaveLength(1);
     const l = leads[0];
-    expect(l).toMatchObject({ source: 'whatsapp', phone_e164: '+212612345678', full_name: 'Karim', utm_campaign: 'ramadan', ad_name: 'Video smile', fbclid: 'fb123', attribution: 'code', stage: 'new', unread: 1 });
+    expect(l).toMatchObject({ source: 'whatsapp', phone_e164: '+212612345678', full_name: 'Karim', utm_campaign: 'ramadan', ad_name: 'Video smile', fbclid: 'fb123', attribution: 'code', stage: 'to_call', unread: 1 });
     expect(l.first_message_at).not.toBe('');
     expect(await c.store.list('messages')).toHaveLength(1);
     const notifs = await c.store.list('notifications');
@@ -132,6 +132,16 @@ describe('inbound messages', () => {
     await processWebhookPayload(c, statusPayload(msg.wa_message_id, 'delivered'));
     await processWebhookPayload(c, statusPayload(msg.wa_message_id, 'sent'));
     expect((await c.store.get('messages', msg.wa_message_id))?.status).toBe('delivered');
+  });
+
+  it('a reply sent to a New lead moves it to In follow-up', async () => {
+    await processWebhookPayload(c, payload('212612345678', 'hi', 'w9'));
+    const lead = (await c.store.list('leads'))[0];
+    await c.store.commit([{ op: 'update', tab: 'leads', key: lead.code, patch: { stage: 'new' } }]);
+    const admin = { id: 'u_admin', role: 'admin' as const, name: 'A', email: 'a', sv: 1 };
+    c.env.STORE_DRIVER = 'memory';
+    await sendMessage(c, admin, lead.code, { kind: 'text', body: 'Salam!' });
+    expect((await c.store.get('leads', lead.code))?.stage).toBe('follow_up');
   });
 
   it('refuses free text outside the 24h window', async () => {

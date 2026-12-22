@@ -56,6 +56,12 @@ describe('lead ingestion', () => {
     expect(act.some((a) => a.kind === 'returned')).toBe(true);
   });
 
+  it('puts only website-form leads in New; manual and WhatsApp leads start in To call', async () => {
+    expect((await ingest(c, '0612345671')).lead.stage).toBe('new');
+    expect((await ingest(c, '0612345672', { source: 'manual', attribution: 'manual' })).lead.stage).toBe('to_call');
+    expect((await ingest(c, '0612345673', { source: 'whatsapp', attribution: 'none' })).lead.stage).toBe('to_call');
+  });
+
   it('reopens a lost lead that comes back', async () => {
     const first = await ingest(c, '0612345678');
     await c.store.commit([{ op: 'update', tab: 'leads', key: first.lead.code, patch: { stage: 'lost', lost_reason: 'price_too_high' } }]);

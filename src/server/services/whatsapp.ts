@@ -215,7 +215,12 @@ export async function sendMessage(
     sent_by: user.id,
     created_at: nowIso,
   });
-  if (status !== 'failed') b.update('leads', code, { last_outbound_at: nowIso, unread: 0, updated_at: nowIso });
+  if (status !== 'failed') {
+    // Replying to a "New" lead means we've talked: it leaves "New".
+    const moved = lead.stage === 'new' ? { stage: 'follow_up' } : {};
+    b.update('leads', code, { last_outbound_at: nowIso, unread: 0, updated_at: nowIso, ...moved });
+    if (lead.stage === 'new') b.append('activity_log', { id: newId('a_'), lead_code: code, user_id: user.id, kind: 'stage_changed', data: { from: 'new', to: 'follow_up', lost_reason: '' }, created_at: nowIso });
+  }
   await b.commit();
   if (status === 'failed') throw new HttpError(502, error || 'WhatsApp send failed', { message: msg });
   return msg;

@@ -88,6 +88,10 @@ export interface IngestResult {
  * Create a lead, or attach the event to the existing lead with the same phone (dedupe).
  * Does NOT commit: the caller adds its own rows (message, notes…) to the batch and commits once.
  */
+/** "New" only holds website-form leads nobody has talked to yet; leads added by
+ *  hand or arriving on WhatsApp are already a conversation, so they start in "To call". */
+export const firstStage = (source: LeadSource | string) => (source === 'form' ? 'new' : 'to_call');
+
 export async function ingestLead(ctx: AppCtx, b: Batch, input: IngestInput): Promise<IngestResult> {
   const cc = ctx.env.DEFAULT_COUNTRY_CODE ?? '212';
   const phone = normalizePhone(input.phone, cc);
@@ -112,7 +116,7 @@ export async function ingestLead(ctx: AppCtx, b: Batch, input: IngestInput): Pro
       Object.assign(patch, trackingFields(t), { attribution: input.attribution });
     }
     // a lost lead coming back is a new opportunity
-    if (existing.stage === 'lost') Object.assign(patch, { stage: 'new', lost_reason: '' });
+    if (existing.stage === 'lost') Object.assign(patch, { stage: firstStage(input.source), lost_reason: '' });
     b.update('leads', existing.code, patch);
     b.append('activity_log', {
       id: newId('a_'),
@@ -148,7 +152,7 @@ export async function ingestLead(ctx: AppCtx, b: Batch, input: IngestInput): Pro
     source: input.source,
     ...trackingFields(t),
     attribution: input.attribution,
-    stage: 'new',
+    stage: firstStage(input.source),
     call_attempts: 0,
     assigned_to: assignee,
     first_message_at: input.first_message_at ?? '',
