@@ -77,8 +77,8 @@ export default function Orders() {
                             {o.plinthes ? ` · ${o.plinthes} plinthes` : ''}{o.angles ? ` · ${o.angles} angles` : ''}{o.pose ? ` · pose ${money(o.pose_price)}` : ''}
                           </p>
                           <p className="tabular">
-                            Prix final {money(o.prix_final)}{o.avance ? ` + avance ${money(o.avance)}` : ''} · Mafloor {money(o.mafloor)} ·{' '}
-                            <span className={profit < 0 ? 'text-destructive' : 'text-emerald-600'}>profit {money(profit)}</span>
+                            Prix final {money(o.prix_final)}{o.avance ? ` + avance ${money(o.avance)}` : ''} · Mafloor {money(o.mafloor)}
+                            {boot.isAdmin && <> · <span className={profit < 0 ? 'text-destructive' : 'text-emerald-600'}>profit {money(profit)}</span></>}
                           </p>
                           {o.review_note && <p className="text-xs text-muted-foreground">Note: {o.review_note}</p>}
                         </button>

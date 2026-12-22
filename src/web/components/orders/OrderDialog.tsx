@@ -8,6 +8,7 @@ import type { RowOf } from '@shared/tabs';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input, Label, Select, Textarea } from '@/components/ui/input';
+import { useBoot } from '@/hooks/useBoot';
 import { api, ApiError } from '@/lib/api';
 import { money, todayKey } from '@/lib/format';
 import { CalculatorDialog } from './Calculator';
@@ -22,6 +23,7 @@ const str = (v: number) => (v ? String(v) : '');
 /** New order (from a client's card) or edit of a pending order. The order waits for an admin's approval. */
 export function OrderDialog({ lead, order, onClose }: { lead?: { code: string; full_name: string; phone_e164: string; city: string }; order?: Order; onClose: () => void }) {
   const qc = useQueryClient();
+  const { isAdmin } = useBoot();
   const config = useQuery({ queryKey: ['orders', 'config'], queryFn: () => api<{ costs: ProductCosts }>('/orders/config') });
   const costs = config.data?.costs;
   const init = (order?.colors ?? {}) as Record<string, number>;
@@ -173,10 +175,12 @@ export function OrderDialog({ lead, order, onClose }: { lead?: { code: string; f
                 )}
               </p>
             )}
-            <p className="tabular mt-1 font-medium">
-              Profit: <span className={profit < 0 ? 'text-destructive' : 'text-emerald-600'}>{money(profit)}</span>
-              <span className="ms-2 text-xs font-normal text-muted-foreground">(prix final + avance − mafloor − TVA)</span>
-            </p>
+            {isAdmin && (
+              <p className="tabular mt-1 font-medium">
+                Profit: <span className={profit < 0 ? 'text-destructive' : 'text-emerald-600'}>{money(profit)}</span>
+                <span className="ms-2 text-xs font-normal text-muted-foreground">(prix final + avance − mafloor − TVA)</span>
+              </p>
+            )}
           </section>
 
           <section className="grid grid-cols-2 gap-3">
