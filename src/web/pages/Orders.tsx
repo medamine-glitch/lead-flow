@@ -74,7 +74,7 @@ export default function Orders() {
                           </p>
                           <p className="tabular text-muted-foreground">
                             {o.tiles} dalles{colors.length ? ` (${colors.map(([c, n]) => `${c.toLowerCase()} ${n}`).join(', ')})` : ''}
-                            {o.plinthes ? ` · ${o.plinthes} plinthes` : ''}{o.angles ? ` · ${o.angles} angles` : ''}{o.pose ? ` · pose ${money(o.pose_price)} (coût ${money(o.pose_cost)})` : ''}
+                            {o.plinthes ? ` · ${o.plinthes} plinthes` : ''}{o.angles ? ` · ${o.angles} angles` : ''}{o.pose ? ` · pose ${money(o.pose_price)}` : ''}
                           </p>
                           <p className="tabular">
                             Prix final {money(o.prix_final)}{o.avance ? ` + avance ${money(o.avance)}` : ''} · Mafloor {money(o.mafloor)} ·{' '}
