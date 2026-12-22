@@ -5,7 +5,7 @@ import type { SheetsClient } from '../src/server/google/sheets';
 import { approveOrder, createOrder, listOrders, rejectOrder, sheetRow, updateOrder } from '../src/server/services/orders';
 import { MemoryStore } from '../src/server/store/MemoryStore';
 import { Batch } from '../src/server/store/Store';
-import { area, mafloorPrice, tilesFor } from '../src/shared/orders';
+import { area, isCasablanca, mafloorPrice, tilesFor } from '../src/shared/orders';
 import { testEnv } from './helpers';
 
 const HEADER = ['DATE', 'NOM DU CLIENT', 'NUMERO DE TELEPHONE', 'VILLE', 'ADRESSE DU CLIENT', 'PLINTHE ET ANGLE ', 'QUANTITÉ PAR DALLE', 'MONTANT TOTAL', 'AVANCE', 'pr  LIVRAISON', 'tva', 'mafloor prix', 'Prix final', 'STATUT COMMANDE', 'MODE PAIEMENT', 'IMPRIMMER', 'REF', 'STATUT  LIVRAISON', 'pay sapress', '', 'Q BANDE', 'Q PAR COIN', 'NOIR', 'GRIS', 'BLEU', 'ROUGE', 'JAUNE', 'ORANGE', 'VERT', 'BLEU CIEL'];
@@ -93,5 +93,12 @@ describe('delivery by box', () => {
     expect(deliveryFor(30)).toEqual({ boxes: 1, price: 35 });
     expect(deliveryFor(31)).toEqual({ boxes: 2, price: 70 });
     expect(deliveryFor(0)).toEqual({ boxes: 0, price: 0 });
+  });
+});
+
+describe('Casablanca delivery', () => {
+  it('recognises Casablanca spellings', () => {
+    for (const c of ['Casablanca', 'casa', 'CASA ', 'Casablanca - Maarif', 'Dar El Beida', 'الدار البيضاء']) expect(isCasablanca(c)).toBe(true);
+    for (const c of ['Rabat', 'Meknès', '', 'Mohammedia']) expect(isCasablanca(c)).toBe(false);
   });
 });

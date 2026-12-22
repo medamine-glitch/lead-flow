@@ -29,6 +29,12 @@ export function deliveryFor(tiles: number, costs: Pick<ProductCosts, 'tiles_per_
   return { boxes, price: Math.round(boxes * (costs.box_price ?? 35) * 100) / 100 };
 }
 
+/** Casablanca deliveries have a variable price: the agent types it (or leaves it blank). */
+export function isCasablanca(city: string): boolean {
+  const c = (city || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z\u0600-\u06ff]/g, '');
+  return /^casa/.test(c) || c.includes('darelbeida') || c.includes('daralbaida') || c.includes('البيضاء');
+}
+
 /** Purchase price at Mafloor (products only), and the "mafloor prix" written to the sheet (products + delivery). */
 export function mafloorPrice(o: { tiles: number; plinthes: number; angles: number; delivery: number }, costs: ProductCosts = DEFAULT_PRODUCT_COSTS) {
   const products = Math.round((o.tiles * costs.tile + o.plinthes * costs.plinthe + o.angles * costs.angle) * 100) / 100;

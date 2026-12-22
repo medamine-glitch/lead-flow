@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Calculator } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { deliveryFor, mafloorPrice, ORDER_STATUSES, PAY_MODES, TILE_COLORS, tilesOf } from '@shared/orders';
+import { deliveryFor, isCasablanca, mafloorPrice, ORDER_STATUSES, PAY_MODES, TILE_COLORS, tilesOf } from '@shared/orders';
 import type { ProductCosts } from '@shared/products';
 import type { RowOf } from '@shared/tabs';
 import { Button } from '@/components/ui/button';
@@ -49,7 +49,8 @@ export function OrderDialog({ lead, order, onClose }: { lead?: { code: string; f
 
   const tiles = tilesOf(Object.fromEntries(TILE_COLORS.map((c) => [c, num(colors[c])])));
   const boxes = costs ? deliveryFor(tiles, costs) : { boxes: 0, price: 0 };
-  const delivery = deliveryManual !== '' ? num(deliveryManual) : boxes.price;
+  const casa = isCasablanca(f.city);
+  const delivery = deliveryManual !== '' ? num(deliveryManual) : casa ? 0 : boxes.price;
   const auto = costs ? mafloorPrice({ tiles, plinthes: num(f.plinthes), angles: num(f.angles), delivery }, costs) : null;
   const mafloor = mafloorManual !== '' ? num(mafloorManual) : auto?.total ?? 0;
   const sold = num(f.prix_final) + num(f.avance);
@@ -121,8 +122,8 @@ export function OrderDialog({ lead, order, onClose }: { lead?: { code: string; f
           <section className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <Field label="Plinthes (Q bande)"><Input inputMode="numeric" value={f.plinthes} onChange={set('plinthes')} /></Field>
             <Field label="Angles (Q par coin)"><Input inputMode="numeric" value={f.angles} onChange={set('angles')} /></Field>
-            <Field label={`Livraison: ${boxes.boxes} carton${boxes.boxes > 1 ? 's' : ''} (dh)`}>
-              <Input inputMode="decimal" value={deliveryManual !== '' ? deliveryManual : String(boxes.price || '')} onChange={(e) => setDeliveryManual(e.target.value)} />
+            <Field label={casa ? 'Livraison Casablanca (dh, variable)' : `Livraison: ${boxes.boxes} carton${boxes.boxes > 1 ? 's' : ''} (dh)`}>
+              <Input inputMode="decimal" placeholder={casa ? 'à saisir ou vide' : ''} value={deliveryManual !== '' ? deliveryManual : casa ? '' : String(boxes.price || '')} onChange={(e) => setDeliveryManual(e.target.value)} />
             </Field>
           </section>
 
@@ -143,7 +144,7 @@ export function OrderDialog({ lead, order, onClose }: { lead?: { code: string; f
             </div>
             {auto && (
               <p className="tabular mt-2 text-xs text-muted-foreground">
-                Mafloor = dalles {money(tiles * (costs?.tile ?? 0))} + plinthes {money(num(f.plinthes) * (costs?.plinthe ?? 0))} + angles {money(num(f.angles) * (costs?.angle ?? 0))} + livraison {money(delivery)} ({boxes.boxes} × {money(costs?.box_price ?? 35)})
+                Mafloor = dalles {money(tiles * (costs?.tile ?? 0))} + plinthes {money(num(f.plinthes) * (costs?.plinthe ?? 0))} + angles {money(num(f.angles) * (costs?.angle ?? 0))} + livraison {money(delivery)} {casa ? '(Casablanca: prix variable)' : `(${boxes.boxes} × ${money(costs?.box_price ?? 35)})`}
                 {(mafloorManual !== '' || deliveryManual !== '') && (
                   <button type="button" className="ms-2 underline" onClick={() => { setMafloorManual(''); setDeliveryManual(''); }}>recalculer</button>
                 )}
