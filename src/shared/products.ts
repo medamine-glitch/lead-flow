@@ -19,9 +19,11 @@ export interface ProductCosts {
   tiles_per_m2: number;
   plinthe: number;
   angle: number;
+  tiles_per_box: number; // delivery is charged per box
+  box_price: number;
 }
 
-export const DEFAULT_PRODUCT_COSTS: ProductCosts = { tile: 19.2, tiles_per_m2: 6.25, plinthe: 7, angle: 5 };
+export const DEFAULT_PRODUCT_COSTS: ProductCosts = { tile: 19.2, tiles_per_m2: 6.25, plinthe: 7, angle: 5, tiles_per_box: 30, box_price: 35 };
 
 export interface ProductStats {
   orders: number;

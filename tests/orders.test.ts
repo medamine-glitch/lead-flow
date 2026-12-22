@@ -85,3 +85,13 @@ describe('orders', () => {
     expect(row).toEqual(['', 'A']);
   });
 });
+
+describe('delivery by box', () => {
+  it('charges 35 dh per started box of 30 tiles', async () => {
+    const { deliveryFor } = await import('../src/shared/orders');
+    expect(deliveryFor(942)).toEqual({ boxes: 32, price: 1120 }); // 31.4 boxes -> 32
+    expect(deliveryFor(30)).toEqual({ boxes: 1, price: 35 });
+    expect(deliveryFor(31)).toEqual({ boxes: 2, price: 70 });
+    expect(deliveryFor(0)).toEqual({ boxes: 0, price: 0 });
+  });
+});

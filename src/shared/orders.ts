@@ -22,6 +22,13 @@ export function tilesOf(colors: Record<string, number>): number {
   return Object.values(colors).reduce((a, n) => a + (Number(n) || 0), 0);
 }
 
+/** Delivery is paid per box of tiles_per_box tiles, always rounded UP: 942 tiles = 31.4 -> 32 boxes × 35 dh. */
+export function deliveryFor(tiles: number, costs: Pick<ProductCosts, 'tiles_per_box' | 'box_price'> = DEFAULT_PRODUCT_COSTS): { boxes: number; price: number } {
+  const per = costs.tiles_per_box || 30;
+  const boxes = tiles > 0 ? Math.ceil(Math.round((tiles / per) * 1e6) / 1e6) : 0;
+  return { boxes, price: Math.round(boxes * (costs.box_price ?? 35) * 100) / 100 };
+}
+
 /** Purchase price at Mafloor (products only), and the "mafloor prix" written to the sheet (products + delivery). */
 export function mafloorPrice(o: { tiles: number; plinthes: number; angles: number; delivery: number }, costs: ProductCosts = DEFAULT_PRODUCT_COSTS) {
   const products = Math.round((o.tiles * costs.tile + o.plinthes * costs.plinthe + o.angles * costs.angle) * 100) / 100;

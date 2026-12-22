@@ -399,9 +399,9 @@ function Products({ p }: { p: ProductStats }) {
 
 function CostsEditor({ costs }: { costs: ProductCosts }) {
   const qc = useQueryClient();
-  const [f, setF] = useState({ tile: String(costs.tile), tiles_per_m2: String(costs.tiles_per_m2), plinthe: String(costs.plinthe), angle: String(costs.angle) });
+  const [f, setF] = useState({ tile: String(costs.tile), tiles_per_m2: String(costs.tiles_per_m2), plinthe: String(costs.plinthe), angle: String(costs.angle), tiles_per_box: String(costs.tiles_per_box ?? 30), box_price: String(costs.box_price ?? 35) });
   const save = useMutation({
-    mutationFn: () => api('/settings', { method: 'PATCH', body: { product_costs: { tile: Number(f.tile), tiles_per_m2: Number(f.tiles_per_m2), plinthe: Number(f.plinthe), angle: Number(f.angle) } } }),
+    mutationFn: () => api('/settings', { method: 'PATCH', body: { product_costs: { tile: Number(f.tile), tiles_per_m2: Number(f.tiles_per_m2), plinthe: Number(f.plinthe), angle: Number(f.angle), tiles_per_box: Number(f.tiles_per_box), box_price: Number(f.box_price) } } }),
     onSuccess: () => {
       toast.success('Prix enregistrés');
       qc.invalidateQueries({ queryKey: ['settings'] });
@@ -413,7 +413,7 @@ function CostsEditor({ costs }: { costs: ProductCosts }) {
     <Card className="p-3 text-sm">
       <p className="mb-2 font-medium">Prix d’achat Mafloor</p>
       <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
-        {([['tile', 'Dalle (dh)'], ['tiles_per_m2', 'Dalles par m²'], ['plinthe', 'Plinthe (dh)'], ['angle', 'Angle (dh)']] as const).map(([k, label]) => (
+        {([['tile', 'Dalle (dh)'], ['tiles_per_m2', 'Dalles par m²'], ['plinthe', 'Plinthe (dh)'], ['angle', 'Angle (dh)'], ['tiles_per_box', 'Dalles par carton'], ['box_price', 'Livraison / carton (dh)']] as const).map(([k, label]) => (
           <div key={k} className="flex flex-col gap-1">
             <Label htmlFor={`pc-${k}`}>{label}</Label>
             <Input id={`pc-${k}`} type="number" step="0.01" min={0} className="w-28" value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} />
