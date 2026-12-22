@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest';
+import type { AppCtx } from '../src/server/context';
+import { DEMO_USERS, seedBase } from '../src/server/demo';
+import type { SheetsClient } from '../src/server/google/sheets';
+import { approveOrder, createOrder, listOrders, rejectOrder, sheetRow, updateOrder } from '../src/server/services/orders';
+import { MemoryStore } from '../src/server/store/MemoryStore';
+import { Batch } from '../src/server/store/Store';
+import { area, mafloorPrice, tilesFor } from '../src/shared/orders';
+import { testEnv } from './helpers';
+
+const HEADER = ['DATE', 'NOM DU CLIENT', 'NUMERO DE TELEPHONE', 'VILLE', 'ADRESSE DU CLIENT', 'PLINTHE ET ANGLE ', 'QUANTITÉ PAR DALLE', 'MONTANT TOTAL', 'AVANCE', 'pr  LIVRAISON', 'tva', 'mafloor prix', 'Prix final', 'STATUT COMMANDE', 'MODE PAIEMENT', 'IMPRIMMER', 'REF', 'STATUT  LIVRAISON', 'pay sapress', '', 'Q BANDE', 'Q PAR COIN', 'NOIR', 'GRIS', 'BLEU', 'ROUGE', 'JAUNE', 'ORANGE', 'VERT', 'BLEU CIEL'];
+
+describe('calculator', () => {
+  it('rounds tiles UP, never half a tile', () => {
+    expect(area(8, 6)).toBe(48);
+    expect(tilesFor(48)).toBe(300);
+    expect(tilesFor(76.75)).toBe(480); // 479.6875 -> 480
+    expect(tilesFor(0.16)).toBe(1); // exactly one tile, no float noise
+    expect(tilesFor(0)).toBe(0);
+  });
+  it('prices at Mafloor', () => {
+    expect(mafloorPrice({ tiles: 100, plinthes: 10, angles: 2, delivery: 35 })).toEqual({ products: 1920 + 70 + 10, total: 2035 });
+  });
+});
+
+async function setup() {
+  const store = new MemoryStore();
+  const b = new Batch(store);
+  await seedBase(b, new Date('2026-12-01T10:00:00Z'), DEMO_USERS);
+  b.append('leads', { code: 'LEAD01', full_name: 'Hasan', phone_e164: '+212655952292', city: 'Fes', stage: 'follow_up', archived: false, assigned_to: '' } as never);
+  await b.commit();
+  const users = await store.list('users');
+  const as = (role: string) => { const u = users.find((x) => x.role === role)!; return { id: u.id, role: u.role as 'admin' | 'agent', name: u.name, email: u.email, sv: u.session_version }; };
+  const ctx = { store, env: testEnv(), now: () => new Date('2026-12-22T10:00:00Z'), waitUntil: () => {} } as unknown as AppCtx;
+  return { store, ctx, admin: as('admin'), agent: as('agent') };
+}
+
+const input = { lead_code: 'LEAD01', date: '2026-12-22', full_name: 'Hasan', phone: '+212655952292', city: 'Fes', colors: { NOIR: 200, GRIS: 100 }, plinthes: 20, angles: 4, delivery: 35, mafloor: 6015, prix_final: 7500, avance: 500 };
+
+describe('orders', () => {
+  it('an agent creates a pending order; nothing is written to the orders sheet', async () => {
+    const { ctx, store, agent } = await setup();
+    const o = await createOrder(ctx, agent, input);
+    expect(o).toMatchObject({ status: 'pending', tiles: 300, order_status: 'Confirmer', created_by: agent.id });
+    expect((await store.list('notes')).some((n) => n.lead_code === 'LEAD01' && n.body.includes('à valider'))).toBe(true);
+    expect((await listOrders(ctx, agent)).map((x) => x.id)).toEqual([o.id]);
+  });
+
+  it('refuses an empty order', async () => {
+    const { ctx, agent } = await setup();
+    await expect(createOrder(ctx, agent, { ...input, colors: {}, plinthes: 0, angles: 0 })).rejects.toThrow();
+  });
+
+  it('approval appends exactly one row with the sheet columns, then the order is locked', async () => {
+    const { ctx, admin, agent } = await setup();
+    const o = await createOrder(ctx, agent, input);
+    await updateOrder(ctx, agent, o.id, { ...input, prix_final: 7600 });
+    const calls: unknown[][] = [];
+    const fake = {
+      get: async () => [HEADER],
+      metadata: async () => ({ sheets: [{ properties: { sheetId: 7, title: 'Feuille 1' } }] }),
+      batchUpdate: async (r: unknown[]) => { calls.push(r); return {}; },
+    } as unknown as SheetsClient;
+    const done = await approveOrder(ctx, admin, o.id, { client: fake, tab: 'Feuille 1' });
+    expect(done.status).toBe('approved');
+    expect(calls).toHaveLength(1);
+    const req = (calls[0][0] as { appendCells: { sheetId: number; rows: { values: { userEnteredValue?: Record<string, unknown> }[] }[] } }).appendCells;
+    expect(req.sheetId).toBe(7);
+    const cells = req.rows[0].values.map((v) => (v.userEnteredValue ? Object.values(v.userEnteredValue)[0] : ''));
+    const col = (h: string) => cells[HEADER.indexOf(h)];
+    expect(col('DATE')).toBe('22/12/2026');
+    expect(col('NUMERO DE TELEPHONE')).toBe('0655952292');
+    expect(col('QUANTITÉ PAR DALLE')).toBe(300);
+    expect(col('Prix final')).toBe(7600);
+    expect(col('NOIR')).toBe(200);
+    expect(col('Q BANDE')).toBe(20);
+    expect(col('PLINTHE ET ANGLE ')).toBe(24);
+    expect(col('STATUT COMMANDE')).toBe('Confirmer');
+    await expect(updateOrder(ctx, agent, o.id, input)).rejects.toThrow(/approved/);
+    await expect(rejectOrder(ctx, admin, o.id, '')).rejects.toThrow(/approved/);
+  });
+
+  it('maps unknown header columns to empty cells', () => {
+    const row = sheetRow(['X', 'NOM DU CLIENT'], { full_name: 'A', date: '2026-01-02', phone: '', colors: {}, plinthes: 0, angles: 0 } as never);
+    expect(row).toEqual(['', 'A']);
+  });
+});

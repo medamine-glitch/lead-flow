@@ -124,6 +124,18 @@ export const TABS = {
     appendOnly: true,
     cols: { id: 's', lead_code: 's', user_id: 's', kind: 's', data: 'j', created_at: 'd' },
   },
+  /** Orders entered in the app. They wait here ("pending") until an admin approves them; approval appends the order
+   *  to the orders sheet (Feuille 1), and the sheet sync then imports it like any other order. */
+  orders: {
+    key: 'id',
+    appendOnly: false,
+    cols: {
+      id: 's', lead_code: 's', status: 's', order_status: 's', date: 's', full_name: 's', phone: 's', city: 's',
+      address: 's', colors: 'j', tiles: 'n', plinthes: 'n', angles: 'n', mafloor: 'n', delivery: 'n', prix_final: 'n',
+      avance: 'n', tva: 'n', pay_mode: 's', ref: 's', note: 's', created_by: 's', created_at: 'd', reviewed_by: 's',
+      reviewed_at: 'd', review_note: 's', updated_at: 'd',
+    },
+  },
   push_subs: {
     key: 'id',
     appendOnly: false,

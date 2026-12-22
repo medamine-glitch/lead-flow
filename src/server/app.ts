@@ -10,6 +10,7 @@ import { authRoutes } from './routes/auth';
 import { dealRoutes } from './routes/calls';
 import { campaignRoutes, dashboardRoutes, expenseRoutes, financeRoutes, paymentRoutes } from './routes/finance';
 import { leadRoutes } from './routes/leads';
+import { orderRoutes } from './routes/orders';
 import { internalRoutes, notificationRoutes, pushRoutes, reminderRoutes, statsAdminRoutes, todayRoutes } from './routes/reminders';
 import { publicRoutes } from './routes/public';
 import { chatRoutes, webhookRoutes } from './routes/whatsapp';
@@ -50,6 +51,7 @@ export function createApp() {
     ['/leads', leadRoutes],
     ['/chats', chatRoutes],
     ['/deals', dealRoutes],
+    ['/orders', orderRoutes],
     ['/today', todayRoutes],
     ['/reminders', reminderRoutes],
     ['/notifications', notificationRoutes],

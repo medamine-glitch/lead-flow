@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ArrowLeft, Bell, CalendarClock, Clock, FileText, History, MessageCircle, Phone, PhoneCall, Plus, RotateCcw, StickyNote, Wallet,
+  ArrowLeft, Bell, Calculator, CalendarClock, Clock, ShoppingCart, FileText, History, MessageCircle, Phone, PhoneCall, Plus, RotateCcw, StickyNote, Wallet,
 } from 'lucide-react';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { toast } from 'sonner';
@@ -22,6 +22,8 @@ import { cn } from '@/lib/utils';
 import { FollowupText, OutcomeBadge, SourceIcon, waLink } from './bits';
 import { useQuickLog } from './QuickLogContext';
 import { useStageDialogs } from './StageDialogs';
+import { CalculatorDialog } from '@/components/orders/Calculator';
+import { OrderDialog } from '@/components/orders/OrderDialog';
 
 const ChatPanel = lazy(() => import('@/components/chat/ChatPanel').then((m) => ({ default: m.ChatPanel })));
 
@@ -110,6 +112,8 @@ function Header({ detail, onClose, onChat }: { detail: LeadDetail; onClose: () =
   const { requestStage } = useStageDialogs();
   const update = useUpdateLead();
   const hasChat = detail.messages.length > 0;
+  const [orderOpen, setOrderOpen] = useState(false);
+  const [calcOpen, setCalcOpen] = useState(false);
   return (
     <header className="sticky top-0 z-10 border-b bg-card/95 p-4 backdrop-blur sm:p-5">
       <div className="flex items-start gap-3 pe-8">
@@ -156,6 +160,16 @@ function Header({ detail, onClose, onChat }: { detail: LeadDetail; onClose: () =
           <PhoneCall /> {t('lead.logCall')}
         </Button>
       </div>
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        <Button variant="outline" onClick={() => setOrderOpen(true)}>
+          <ShoppingCart /> Nouvelle commande
+        </Button>
+        <Button variant="outline" onClick={() => setCalcOpen(true)}>
+          <Calculator /> Calculateur
+        </Button>
+      </div>
+      {orderOpen && <OrderDialog lead={l} onClose={() => setOrderOpen(false)} />}
+      <CalculatorDialog open={calcOpen} onClose={() => setCalcOpen(false)} />
       <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
         <Select value={l.stage} onChange={(e) => requestStage(l, e.target.value)} aria-label={t('lead.stage')}>
           {boot.stages.map((s) => (

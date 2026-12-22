@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import {
-  BarChart3, CalendarCheck2, Columns3, Globe, LayoutList, LogOut, Megaphone, MessageCircle, Moon, Plus, Search, Settings,
+  BarChart3, CalendarCheck2, Columns3, Globe, LayoutList, LogOut, Megaphone, MessageCircle, Moon, Plus, Search, Settings, ShoppingCart,
   Sun, Users, Wallet,
 } from 'lucide-react';
 import { lazy, Suspense, useCallback, useState } from 'react';
@@ -34,6 +34,7 @@ const NAV: NavItem[] = [
   { to: '/board', label: 'nav.board', icon: Columns3 },
   { to: '/list', label: 'nav.list', icon: LayoutList },
   { to: '/chats', label: 'nav.chats', icon: MessageCircle },
+  { to: '/orders', label: 'nav.orders', icon: ShoppingCart },
   { to: '/dashboard', label: 'nav.dashboard', icon: BarChart3, admin: true },
   { to: '/finance', label: 'nav.finance', icon: Wallet, admin: true },
   { to: '/campaigns', label: 'nav.campaigns', icon: Megaphone, admin: true },

@@ -1,0 +1,54 @@
+/** Orders entered in the app: colours, tile/m² calculator and Mafloor price. Shared by the server and the web app. */
+import { z } from 'zod';
+import { DEFAULT_PRODUCT_COSTS, type ProductCosts } from './products';
+
+/** Colour columns of the orders sheet, in sheet order. */
+export const TILE_COLORS = ['NOIR', 'GRIS', 'BLEU', 'BLEU CIEL', 'ROUGE', 'JAUNE', 'ORANGE', 'VERT'] as const;
+export const ORDER_STATUSES = ['Confirmer', 'En cours'] as const;
+export const PAY_MODES = ['Espèces', 'Virement', 'Chèque', 'Carte'] as const;
+
+/** m² of a rectangle in metres. */
+export function area(lengthM: number, widthM: number): number {
+  return Math.round(Math.max(lengthM, 0) * Math.max(widthM, 0) * 10000) / 10000;
+}
+
+/** Tiles needed for a surface: we never sell half a tile, so always round UP (479.2 -> 480). */
+export function tilesFor(m2: number, costs: Pick<ProductCosts, 'tiles_per_m2'> = DEFAULT_PRODUCT_COSTS): number {
+  const exact = Math.round(m2 * (costs.tiles_per_m2 || 6.25) * 1e6) / 1e6; // drop float noise (e.g. 47.000000001)
+  return Math.ceil(exact);
+}
+
+export function tilesOf(colors: Record<string, number>): number {
+  return Object.values(colors).reduce((a, n) => a + (Number(n) || 0), 0);
+}
+
+/** Purchase price at Mafloor (products only), and the "mafloor prix" written to the sheet (products + delivery). */
+export function mafloorPrice(o: { tiles: number; plinthes: number; angles: number; delivery: number }, costs: ProductCosts = DEFAULT_PRODUCT_COSTS) {
+  const products = Math.round((o.tiles * costs.tile + o.plinthes * costs.plinthe + o.angles * costs.angle) * 100) / 100;
+  return { products, total: Math.round((products + (o.delivery || 0)) * 100) / 100 };
+}
+
+const money = z.number().min(0).max(1e8);
+const qty = z.number().int().min(0).max(1e6);
+
+export const orderInputSchema = z.object({
+  lead_code: z.string().min(1).max(20),
+  order_status: z.enum(ORDER_STATUSES).default('Confirmer'),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  full_name: z.string().trim().min(1).max(120),
+  phone: z.string().trim().max(30).default(''),
+  city: z.string().trim().max(80).default(''),
+  address: z.string().trim().max(300).default(''),
+  colors: z.record(z.enum(TILE_COLORS), qty).default({}),
+  plinthes: qty.default(0),
+  angles: qty.default(0),
+  mafloor: money,
+  delivery: money.default(0),
+  prix_final: money,
+  avance: money.default(0),
+  tva: money.default(0),
+  pay_mode: z.string().max(30).default(''),
+  ref: z.string().trim().max(60).default(''),
+  note: z.string().trim().max(500).default(''),
+});
+export type OrderInput = z.infer<typeof orderInputSchema>;

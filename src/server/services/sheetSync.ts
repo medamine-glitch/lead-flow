@@ -392,7 +392,7 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
 
 // ---------------------------------------------------------------- cron Worker runner (state in KV)
 export const SYNC_STATE_KEY = 'sync:state';
-const sheetIdOf = (v?: string) => (v || '').match(/\/d\/([A-Za-z0-9_-]{20,})/)?.[1] ?? (v || '').trim();
+export const sheetIdOf = (v?: string) => (v || '').match(/\/d\/([A-Za-z0-9_-]{20,})/)?.[1] ?? (v || '').trim();
 
 export function sheetSyncConfigured(env: Env): boolean {
   return Boolean(env.STORE_DRIVER !== 'memory' && env.GOOGLE_SHEET_ID && (env.SYNC_ORDERS_TAB || env.SYNC_LANDING_SHEET));

@@ -14,6 +14,7 @@ const Today = lazy(() => import('@/pages/Today'));
 const Chats = lazy(() => import('@/pages/Chats'));
 const Dashboard = lazy(() => import('@/pages/Dashboard'));
 const Finance = lazy(() => import('@/pages/Finance'));
+const Orders = lazy(() => import('@/pages/Orders'));
 const Campaigns = lazy(() => import('@/pages/Campaigns'));
 const Team = lazy(() => import('@/pages/Team'));
 const AgentStats = lazy(() => import('@/pages/AgentStats'));
@@ -83,6 +84,7 @@ export default function App() {
         <Route path="/today" element={<Protected><Today /></Protected>} />
         <Route path="/chats" element={<Protected><Chats /></Protected>} />
         <Route path="/dashboard" element={<Protected admin><Dashboard /></Protected>} />
+        <Route path="/orders" element={<Protected><Orders /></Protected>} />
         <Route path="/finance" element={<Protected admin><Finance /></Protected>} />
         <Route path="/campaigns" element={<Protected admin><Campaigns /></Protected>} />
         <Route path="/team" element={<Protected admin><Team /></Protected>} />

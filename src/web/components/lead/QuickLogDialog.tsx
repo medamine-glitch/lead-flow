@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CalendarClock, PhoneCall } from 'lucide-react';
+import { AlertTriangle, Calculator, CalendarClock, PhoneCall } from 'lucide-react';
+import { CalculatorDialog } from '@/components/orders/Calculator';
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { planAfterCall } from '@shared/reminders';
@@ -97,6 +98,7 @@ export default function QuickLogDialog({ lead, onClose }: { lead: MiniLead; onCl
     } else if (typeof p.ms === 'number') setWhen(toLocalInput(new Date(Date.now() + p.ms).toISOString()));
   };
 
+  const [calcOpen, setCalcOpen] = useState(false);
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
@@ -104,10 +106,14 @@ export default function QuickLogDialog({ lead, onClose }: { lead: MiniLead; onCl
           <DialogTitle className="flex items-center gap-2">
             <PhoneCall className="size-5 text-primary" /> {t('call.title')}
           </DialogTitle>
-          <DialogDescription>
-            {lead.full_name || formatPhone(lead.phone_e164)} · {t('lead.attempts')}: {lead.call_attempts}
+          <DialogDescription className="flex items-center gap-2">
+            <span>{lead.full_name || formatPhone(lead.phone_e164)} · {t('lead.attempts')}: {lead.call_attempts}</span>
+            <Button type="button" size="sm" variant="outline" className="ms-auto" onClick={() => setCalcOpen(true)}>
+              <Calculator /> Calculateur
+            </Button>
           </DialogDescription>
         </DialogHeader>
+        <CalculatorDialog open={calcOpen} onClose={() => setCalcOpen(false)} />
 
         <form
           onSubmit={(e) => {

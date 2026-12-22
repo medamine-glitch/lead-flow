@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 export type Locale = 'en' | 'fr' | 'ar';
 
 const en = {
-  'nav.board': 'Board', 'nav.list': 'List', 'nav.today': 'Today', 'nav.chats': 'Chats', 'nav.stats': 'Stats',
+  'nav.board': 'Board', 'nav.list': 'List', 'nav.today': 'Today', 'nav.orders': 'Orders', 'nav.chats': 'Chats', 'nav.stats': 'Stats',
   'nav.dashboard': 'Dashboard', 'nav.finance': 'Finance', 'nav.campaigns': 'Campaigns', 'nav.team': 'Team', 'nav.settings': 'Settings',
   'common.save': 'Save', 'common.cancel': 'Cancel', 'common.add': 'Add', 'common.edit': 'Edit', 'common.search': 'Search leads…',
   'common.loading': 'Loading…', 'common.retry': 'Retry', 'common.close': 'Close', 'common.confirm': 'Confirm', 'common.all': 'All',
@@ -50,7 +50,7 @@ type Key = keyof typeof en;
 type Dict = Partial<Record<Key, string>>;
 
 const fr: Dict = {
-  'nav.board': 'Tableau', 'nav.list': 'Liste', 'nav.today': "Aujourd'hui", 'nav.chats': 'Messages', 'nav.stats': 'Stats',
+  'nav.board': 'Tableau', 'nav.list': 'Liste', 'nav.today': "Aujourd'hui", 'nav.orders': 'Commandes', 'nav.chats': 'Messages', 'nav.stats': 'Stats',
   'nav.dashboard': 'Tableau de bord', 'nav.finance': 'Finances', 'nav.campaigns': 'Campagnes', 'nav.team': 'Équipe', 'nav.settings': 'Paramètres',
   'common.save': 'Enregistrer', 'common.cancel': 'Annuler', 'common.add': 'Ajouter', 'common.edit': 'Modifier', 'common.search': 'Rechercher…',
   'common.loading': 'Chargement…', 'common.retry': 'Réessayer', 'common.close': 'Fermer', 'common.confirm': 'Confirmer', 'common.all': 'Tous',
