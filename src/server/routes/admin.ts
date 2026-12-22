@@ -44,7 +44,7 @@ const settingsPatchSchema = z
   .object({
     count_form_leads: z.boolean(),
     agents_see_all: z.boolean(),
-    product_costs: z.object({ tile: z.number().min(0).max(1e5), tiles_per_m2: z.number().positive().max(1000), plinthe: z.number().min(0).max(1e5), angle: z.number().min(0).max(1e5), tiles_per_box: z.number().int().positive().max(10000), box_price: z.number().min(0).max(1e5) }),
+    product_costs: z.object({ tile: z.number().min(0).max(1e5), tiles_per_m2: z.number().positive().max(1000), plinthe: z.number().min(0).max(1e5), angle: z.number().min(0).max(1e5), tiles_per_box: z.number().int().positive().max(10000), box_price: z.number().min(0).max(1e5), pose_price_m2: z.number().min(0).max(1e5).optional(), pose_cost_m2: z.number().min(0).max(1e5).optional() }),
     recurring_expenses: z
       .array(z.object({ id: z.string().regex(/^[a-z0-9]{4,20}$/), category: z.string().min(1).max(40), amount: z.number().positive().max(1e9), day: z.number().int().min(1).max(28), note: z.string().max(200), start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }))
       .max(50),

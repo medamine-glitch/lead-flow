@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Calculator } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { deliveryFor, isCasablanca, mafloorPrice, ORDER_STATUSES, PAY_MODES, TILE_COLORS, tilesOf } from '@shared/orders';
+import { deliveryFor, isCasablanca, mafloorPrice, poseFor, ORDER_STATUSES, PAY_MODES, TILE_COLORS, tilesOf } from '@shared/orders';
 import type { ProductCosts } from '@shared/products';
 import type { RowOf } from '@shared/tabs';
 import { Button } from '@/components/ui/button';
@@ -44,6 +44,9 @@ export function OrderDialog({ lead, order, onClose }: { lead?: { code: string; f
   });
   const [mafloorManual, setMafloorManual] = useState(order ? String(order.mafloor) : '');
   const [deliveryManual, setDeliveryManual] = useState(order ? String(order.delivery) : '');
+  const [pose, setPose] = useState(order?.pose ?? false);
+  const [posePriceManual, setPosePriceManual] = useState(order?.pose ? String(order.pose_price) : '');
+  const [poseCostManual, setPoseCostManual] = useState(order?.pose ? String(order.pose_cost) : '');
   const [calcFor, setCalcFor] = useState<Color | null>(null);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
@@ -53,8 +56,11 @@ export function OrderDialog({ lead, order, onClose }: { lead?: { code: string; f
   const delivery = deliveryManual !== '' ? num(deliveryManual) : casa ? 0 : boxes.price;
   const auto = costs ? mafloorPrice({ tiles, plinthes: num(f.plinthes), angles: num(f.angles), delivery }, costs) : null;
   const mafloor = mafloorManual !== '' ? num(mafloorManual) : auto?.total ?? 0;
-  const sold = num(f.prix_final) + num(f.avance);
-  const profit = sold - mafloor - num(f.tva);
+  const poseAuto = costs ? poseFor(tiles, costs) : { m2: 0, price: 0, cost: 0 };
+  const posePrice = pose ? (posePriceManual !== '' ? num(posePriceManual) : poseAuto.price) : 0;
+  const poseCost = pose ? (poseCostManual !== '' ? num(poseCostManual) : poseAuto.cost) : 0;
+  const sold = num(f.prix_final) + posePrice + num(f.avance);
+  const profit = sold - mafloor - poseCost - num(f.tva);
   const m2 = costs ? tiles / (costs.tiles_per_m2 || 6.25) : 0;
 
   const save = useMutation({
@@ -70,6 +76,9 @@ export function OrderDialog({ lead, order, onClose }: { lead?: { code: string; f
         avance: num(f.avance),
         tva: num(f.tva),
         mafloor,
+        pose,
+        pose_price: posePrice,
+        pose_cost: poseCost,
       };
       return order ? api(`/orders/${order.id}`, { method: 'PATCH', body }) : api('/orders', { body });
     },
@@ -127,6 +136,24 @@ export function OrderDialog({ lead, order, onClose }: { lead?: { code: string; f
             </Field>
           </section>
 
+          <section className="rounded-xl border p-3">
+            <label className="flex items-center gap-2 font-medium">
+              <input type="checkbox" className="size-4" checked={pose} onChange={(e) => setPose(e.target.checked)} />
+              Pose par notre équipe
+            </label>
+            {pose && (
+              <div className="mt-2 grid grid-cols-2 gap-3">
+                <Field label={`Pose facturée au client (${poseAuto.m2.toLocaleString('fr-FR')} m² × ${money(costs?.pose_price_m2 ?? 15)})`}>
+                  <Input inputMode="decimal" value={posePriceManual !== '' ? posePriceManual : String(poseAuto.price || '')} onChange={(e) => setPosePriceManual(e.target.value)} />
+                </Field>
+                <Field label={`Coût pose équipe (${poseAuto.m2.toLocaleString('fr-FR')} m² × ${money(costs?.pose_cost_m2 ?? 15)})`}>
+                  <Input inputMode="decimal" value={poseCostManual !== '' ? poseCostManual : String(poseAuto.cost || '')} onChange={(e) => setPoseCostManual(e.target.value)} />
+                </Field>
+                <p className="col-span-2 text-xs text-muted-foreground">Dans la feuille: le prix pose est ajouté au PRIX FINAL, le coût équipe au MAFLOOR PRIX.</p>
+              </div>
+            )}
+          </section>
+
           <section className="rounded-xl bg-muted/60 p-3">
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               <Field label="Mafloor prix (calculé)">
@@ -152,7 +179,7 @@ export function OrderDialog({ lead, order, onClose }: { lead?: { code: string; f
             )}
             <p className="tabular mt-1 font-medium">
               Profit: <span className={profit < 0 ? 'text-destructive' : 'text-emerald-600'}>{money(profit)}</span>
-              <span className="ms-2 text-xs font-normal text-muted-foreground">(prix final + avance − mafloor − TVA)</span>
+              <span className="ms-2 text-xs font-normal text-muted-foreground">{pose ? '(prix final + pose + avance − mafloor − coût pose − TVA)' : '(prix final + avance − mafloor − TVA)'}</span>
             </p>
           </section>
 

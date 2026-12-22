@@ -35,6 +35,13 @@ export function isCasablanca(city: string): boolean {
   return /^casa/.test(c) || c.includes('darelbeida') || c.includes('daralbaida') || c.includes('البيضاء');
 }
 
+/** Installation (pose) by our team: m² from the tiles, client price and team cost per m². */
+export function poseFor(tiles: number, costs: ProductCosts = DEFAULT_PRODUCT_COSTS): { m2: number; price: number; cost: number } {
+  const m2 = tiles / (costs.tiles_per_m2 || 6.25);
+  const r = (v: number) => Math.round(v * 100) / 100;
+  return { m2: r(m2), price: r(m2 * (costs.pose_price_m2 ?? 15)), cost: r(m2 * (costs.pose_cost_m2 ?? 15)) };
+}
+
 /** Purchase price at Mafloor (products only), and the "mafloor prix" written to the sheet (products + delivery). */
 export function mafloorPrice(o: { tiles: number; plinthes: number; angles: number; delivery: number }, costs: ProductCosts = DEFAULT_PRODUCT_COSTS) {
   const products = Math.round((o.tiles * costs.tile + o.plinthes * costs.plinthe + o.angles * costs.angle) * 100) / 100;
@@ -60,6 +67,9 @@ export const orderInputSchema = z.object({
   prix_final: money,
   avance: money.default(0),
   tva: money.default(0),
+  pose: z.boolean().default(false),
+  pose_price: money.default(0),
+  pose_cost: money.default(0),
   pay_mode: z.string().max(30).default(''),
   ref: z.string().trim().max(60).default(''),
   note: z.string().trim().max(500).default(''),

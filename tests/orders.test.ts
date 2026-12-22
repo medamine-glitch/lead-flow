@@ -5,7 +5,7 @@ import type { SheetsClient } from '../src/server/google/sheets';
 import { approveOrder, createOrder, listOrders, rejectOrder, sheetRow, updateOrder } from '../src/server/services/orders';
 import { MemoryStore } from '../src/server/store/MemoryStore';
 import { Batch } from '../src/server/store/Store';
-import { area, isCasablanca, mafloorPrice, tilesFor } from '../src/shared/orders';
+import { area, isCasablanca, poseFor, mafloorPrice, tilesFor } from '../src/shared/orders';
 import { testEnv } from './helpers';
 
 const HEADER = ['DATE', 'NOM DU CLIENT', 'NUMERO DE TELEPHONE', 'VILLE', 'ADRESSE DU CLIENT', 'PLINTHE ET ANGLE ', 'QUANTITÉ PAR DALLE', 'MONTANT TOTAL', 'AVANCE', 'pr  LIVRAISON', 'tva', 'mafloor prix', 'Prix final', 'STATUT COMMANDE', 'MODE PAIEMENT', 'IMPRIMMER', 'REF', 'STATUT  LIVRAISON', 'pay sapress', '', 'Q BANDE', 'Q PAR COIN', 'NOIR', 'GRIS', 'BLEU', 'ROUGE', 'JAUNE', 'ORANGE', 'VERT', 'BLEU CIEL'];
@@ -100,5 +100,15 @@ describe('Casablanca delivery', () => {
   it('recognises Casablanca spellings', () => {
     for (const c of ['Casablanca', 'casa', 'CASA ', 'Casablanca - Maarif', 'Dar El Beida', 'الدار البيضاء']) expect(isCasablanca(c)).toBe(true);
     for (const c of ['Rabat', 'Meknès', '', 'Mohammedia']) expect(isCasablanca(c)).toBe(false);
+  });
+});
+
+describe('pose by our team', () => {
+  it('prices pose per m2 and adds it to PRIX FINAL / MAFLOOR PRIX in the sheet row', () => {
+    expect(poseFor(250)).toEqual({ m2: 40, price: 600, cost: 600 });
+    const header = ['DATE', 'PRIX FINAL', 'MAFLOOR PRIX'];
+    const base = { date: '2026-12-22', colors: {}, phone: '', prix_final: 5000, mafloor: 3000, tva: 0 } as never as Parameters<typeof sheetRow>[1];
+    expect(sheetRow(header, { ...base, pose: true, pose_price: 600, pose_cost: 450 })).toEqual(['22/12/2026', 5600, 3450]);
+    expect(sheetRow(header, { ...base, pose: false, pose_price: 600, pose_cost: 450 })).toEqual(['22/12/2026', 5000, 3000]);
   });
 });

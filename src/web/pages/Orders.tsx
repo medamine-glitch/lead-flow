@@ -64,7 +64,7 @@ export default function Orders() {
                 <div className="flex flex-col gap-2">
                   {tab(s).map((o) => {
                     const colors = Object.entries((o.colors ?? {}) as Record<string, number>).filter(([, n]) => n > 0);
-                    const profit = o.prix_final + o.avance - o.mafloor - o.tva;
+                    const profit = o.prix_final + (o.pose ? o.pose_price : 0) + o.avance - o.mafloor - (o.pose ? o.pose_cost : 0) - o.tva;
                     return (
                       <Card key={o.id} className="flex flex-col gap-2 p-3 text-sm sm:flex-row sm:items-center">
                         <button type="button" className="flex-1 text-start" onClick={() => openLead(o.lead_code)}>
@@ -74,7 +74,7 @@ export default function Orders() {
                           </p>
                           <p className="tabular text-muted-foreground">
                             {o.tiles} dalles{colors.length ? ` (${colors.map(([c, n]) => `${c.toLowerCase()} ${n}`).join(', ')})` : ''}
-                            {o.plinthes ? ` · ${o.plinthes} plinthes` : ''}{o.angles ? ` · ${o.angles} angles` : ''}
+                            {o.plinthes ? ` · ${o.plinthes} plinthes` : ''}{o.angles ? ` · ${o.angles} angles` : ''}{o.pose ? ` · pose ${money(o.pose_price)} (coût ${money(o.pose_cost)})` : ''}
                           </p>
                           <p className="tabular">
                             Prix final {money(o.prix_final)}{o.avance ? ` + avance ${money(o.avance)}` : ''} · Mafloor {money(o.mafloor)} ·{' '}

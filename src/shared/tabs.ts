@@ -132,7 +132,7 @@ export const TABS = {
     cols: {
       id: 's', lead_code: 's', status: 's', order_status: 's', date: 's', full_name: 's', phone: 's', city: 's',
       address: 's', colors: 'j', tiles: 'n', plinthes: 'n', angles: 'n', mafloor: 'n', delivery: 'n', prix_final: 'n',
-      avance: 'n', tva: 'n', pay_mode: 's', ref: 's', note: 's', created_by: 's', created_at: 'd', reviewed_by: 's',
+      avance: 'n', tva: 'n', pose: 'b', pose_price: 'n', pose_cost: 'n', pay_mode: 's', ref: 's', note: 's', created_by: 's', created_at: 'd', reviewed_by: 's',
       reviewed_at: 'd', review_note: 's', updated_at: 'd',
     },
   },

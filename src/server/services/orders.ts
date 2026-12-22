@@ -32,7 +32,8 @@ export async function listOrders(ctx: AppCtx, user: SessionUser): Promise<(Order
 
 function fields(input: OrderInput) {
   const colors = Object.fromEntries(Object.entries(input.colors).filter(([, n]) => n > 0));
-  return { ...input, colors, tiles: tilesOf(colors) };
+  const pose = input.pose ? { pose_price: input.pose_price, pose_cost: input.pose_cost } : { pose_price: 0, pose_cost: 0 };
+  return { ...input, ...pose, colors, tiles: tilesOf(colors) };
 }
 
 export async function createOrder(ctx: AppCtx, user: SessionUser, raw: unknown): Promise<Order> {
@@ -107,8 +108,9 @@ export function sheetRow(header: unknown[], o: Order): (string | number | '')[] 
     AVANCE: o.avance || '',
     'PR LIVRAISON': o.delivery || '',
     TVA: o.tva || '',
-    'MAFLOOR PRIX': o.mafloor || '',
-    'PRIX FINAL': o.prix_final || '',
+    // Pose by our team: the client's pose price goes into PRIX FINAL, the team's cost into MAFLOOR PRIX.
+    'MAFLOOR PRIX': o.mafloor + (o.pose ? o.pose_cost || 0 : 0) || '',
+    'PRIX FINAL': o.prix_final + (o.pose ? o.pose_price || 0 : 0) || '',
     'STATUT COMMANDE': o.order_status,
     'MODE PAIEMENT': o.pay_mode,
     REF: o.ref,
