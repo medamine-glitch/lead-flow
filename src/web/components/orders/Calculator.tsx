@@ -1,25 +1,30 @@
-import { Calculator as CalcIcon, Plus, Trash2 } from 'lucide-react';
+import { Calculator as CalcIcon, LayoutGrid, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
-import { area, tilesFor } from '@shared/orders';
+import { area, tilesFor, tilesForRoom } from '@shared/orders';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input, Label } from '@/components/ui/input';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Maquette, type TileColor } from './Maquette';
 
 const n = (s: string) => Number(String(s).replace(',', '.')) || 0;
 const fmt = (v: number, d = 2) => v.toLocaleString('fr-FR', { maximumFractionDigits: d });
 
 /**
- * Surface calculator for calls: rooms in metres -> m² -> tiles (40×40 cm = 6.25 per m²), always rounded UP
- * because half tiles are not sold. Optional selling price per m² for a quick quote.
+ * Surface calculator for calls. Each room is tiled row by row: length / 0.40 m and width / 0.40 m are each
+ * rounded UP to whole tiles (a cut tile is a whole tile), then multiplied: 4.4 × 5 m = 11 × 13 = 143 tiles
+ * = 22.88 m². A surface typed directly in m² is converted with tiles per m² and rounded up.
+ * Optional selling price per m² for a quick quote (on the m² of tiles counted).
  */
 export function TileCalculator({ tilesPerM2 = 6.25, onUse }: { tilesPerM2?: number; onUse?: (tiles: number) => void }) {
   const [rooms, setRooms] = useState([{ l: '', w: '' }]);
   const [m2Direct, setM2Direct] = useState('');
   const [pricePerM2, setPricePerM2] = useState('');
-  const roomsM2 = rooms.reduce((a, r) => a + area(n(r.l), n(r.w)), 0);
-  const m2 = Math.round((roomsM2 + n(m2Direct)) * 10000) / 10000;
-  const tiles = tilesFor(m2, { tiles_per_m2: tilesPerM2 });
-  const sold = Math.round(tiles / tilesPerM2 * 100) / 100;
+  const costs = { tiles_per_m2: tilesPerM2 };
+  const grid = rooms.map((r) => tilesForRoom(n(r.l), n(r.w), costs));
+  const roomsM2 = Math.round(rooms.reduce((a, r) => a + area(n(r.l), n(r.w)), 0) * 10000) / 10000;
+  const tiles = grid.reduce((a, g) => a + g.tiles, 0) + tilesFor(n(m2Direct), costs);
+  const sold = Math.round((tiles / tilesPerM2) * 100) / 100;
   const quote = n(pricePerM2) * sold;
   const perimeter = rooms.reduce((a, r) => a + (n(r.l) && n(r.w) ? 2 * (n(r.l) + n(r.w)) : 0), 0);
 
@@ -36,7 +41,17 @@ export function TileCalculator({ tilesPerM2 = 6.25, onUse }: { tilesPerM2?: numb
             <Label htmlFor={`calc-w-${i}`}>Largeur (m)</Label>
             <Input id={`calc-w-${i}`} inputMode="decimal" placeholder="6" value={r.w} onChange={(e) => setRooms(rooms.map((x, j) => (j === i ? { ...x, w: e.target.value } : x)))} />
           </div>
-          <p className="tabular w-20 pb-2 text-end text-muted-foreground">{fmt(area(n(r.l), n(r.w)))} m²</p>
+          <p className="tabular w-24 pb-1 text-end text-xs leading-tight text-muted-foreground">
+            {grid[i].tiles > 0 ? (
+              <>
+                {grid[i].rows} × {grid[i].cols} = <span className="font-medium text-foreground">{grid[i].tiles}</span>
+                <br />
+                {fmt(grid[i].m2)} m²
+              </>
+            ) : (
+              '–'
+            )}
+          </p>
           {rooms.length > 1 && (
             <Button type="button" size="icon-sm" variant="ghost" aria-label="Retirer la pièce" onClick={() => setRooms(rooms.filter((_, j) => j !== i))}>
               <Trash2 />
@@ -55,13 +70,13 @@ export function TileCalculator({ tilesPerM2 = 6.25, onUse }: { tilesPerM2?: numb
       </div>
       <div className="grid grid-cols-3 gap-2 rounded-xl bg-muted/60 p-3 text-center">
         <div>
-          <p className="text-xs text-muted-foreground">Surface</p>
-          <p className="tabular text-lg font-semibold">{fmt(m2)} m²</p>
+          <p className="text-xs text-muted-foreground">Surface pièces</p>
+          <p className="tabular text-lg font-semibold">{fmt(roomsM2 + n(m2Direct))} m²</p>
         </div>
         <div>
           <p className="text-xs text-muted-foreground">Dalles 40×40</p>
           <p className="tabular text-lg font-semibold text-primary">{tiles}</p>
-          {tiles > 0 && <p className="text-[11px] text-muted-foreground">= {fmt(sold)} m² vendus</p>}
+          {tiles > 0 && <p className="text-[11px] font-medium text-foreground">= {fmt(sold)} m² vendus</p>}
         </div>
         <div>
           <p className="text-xs text-muted-foreground">Périmètre</p>
@@ -84,14 +99,40 @@ export function TileCalculator({ tilesPerM2 = 6.25, onUse }: { tilesPerM2?: numb
   );
 }
 
-export function CalculatorDialog({ open, onClose, tilesPerM2, onUse }: { open: boolean; onClose: () => void; tilesPerM2?: number; onUse?: (tiles: number) => void }) {
+/** Calculator window: "Calcul" (rooms -> tiles) and "Maquette" (calepinage drawing with colours). */
+export function CalculatorDialog({
+  open,
+  onClose,
+  tilesPerM2,
+  onUse,
+  onUseColors,
+  initialTab = 'calc',
+}: {
+  open: boolean;
+  onClose: () => void;
+  tilesPerM2?: number;
+  onUse?: (tiles: number) => void;
+  onUseColors?: (colors: Partial<Record<TileColor, number>>) => void;
+  initialTab?: 'calc' | 'maquette';
+}) {
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
+      <DialogContent className="max-h-[94dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><CalcIcon className="size-5" /> Calculateur de surface</DialogTitle>
         </DialogHeader>
-        <TileCalculator tilesPerM2={tilesPerM2} onUse={onUse && ((t) => { onUse(t); onClose(); })} />
+        <Tabs defaultValue={initialTab}>
+          <TabsList className="mb-3">
+            <TabsTrigger value="calc"><CalcIcon className="size-4" /> Calcul</TabsTrigger>
+            <TabsTrigger value="maquette"><LayoutGrid className="size-4" /> Maquette</TabsTrigger>
+          </TabsList>
+          <TabsContent value="calc">
+            <TileCalculator tilesPerM2={tilesPerM2} onUse={onUse && ((t) => { onUse(t); onClose(); })} />
+          </TabsContent>
+          <TabsContent value="maquette">
+            <Maquette tilesPerM2={tilesPerM2} onUse={onUseColors && ((c) => { onUseColors(c); onClose(); })} />
+          </TabsContent>
+        </Tabs>
       </DialogContent>
     </Dialog>
   );

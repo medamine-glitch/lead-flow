@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Calculator } from 'lucide-react';
+import { Calculator, LayoutGrid } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { deliveryFor, isCasablanca, mafloorPrice, poseFor, ORDER_STATUSES, PAY_MODES, TILE_COLORS, tilesOf } from '@shared/orders';
@@ -12,11 +12,12 @@ import { useBoot } from '@/hooks/useBoot';
 import { api, ApiError } from '@/lib/api';
 import { money, todayKey } from '@/lib/format';
 import { CalculatorDialog } from './Calculator';
+import { TILE_HEX } from './Maquette';
 
 export type Order = RowOf<'orders'> & { created_by_name?: string };
 type Color = (typeof TILE_COLORS)[number];
 
-const DOT: Record<Color, string> = { NOIR: '#111827', GRIS: '#9ca3af', BLEU: '#2563eb', 'BLEU CIEL': '#7dd3fc', ROUGE: '#dc2626', JAUNE: '#facc15', ORANGE: '#f97316', VERT: '#16a34a' };
+const DOT: Record<Color, string> = TILE_HEX;
 const num = (s: string) => Number(String(s).replace(',', '.')) || 0;
 const str = (v: number) => (v ? String(v) : '');
 
@@ -49,6 +50,7 @@ export function OrderDialog({ lead, order, onClose }: { lead?: { code: string; f
   const [pose, setPose] = useState(order?.pose ?? false);
   const [posePriceManual, setPosePriceManual] = useState(order?.pose ? String(order.pose_price) : '');
   const [calcFor, setCalcFor] = useState<Color | null>(null);
+  const [maquette, setMaquette] = useState(false);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
   const tiles = tilesOf(Object.fromEntries(TILE_COLORS.map((c) => [c, num(colors[c])])));
@@ -108,7 +110,12 @@ export function OrderDialog({ lead, order, onClose }: { lead?: { code: string; f
           </section>
 
           <section>
-            <p className="mb-2 font-medium">Dalles par couleur</p>
+            <div className="mb-2 flex items-center gap-2">
+              <p className="font-medium">Dalles par couleur</p>
+              <Button type="button" size="sm" variant="outline" className="ms-auto" onClick={() => setMaquette(true)}>
+                <LayoutGrid /> Maquette
+              </Button>
+            </div>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {TILE_COLORS.map((c) => (
                 <div key={c} className="flex flex-col gap-1">
@@ -203,6 +210,13 @@ export function OrderDialog({ lead, order, onClose }: { lead?: { code: string; f
           onClose={() => setCalcFor(null)}
           tilesPerM2={costs?.tiles_per_m2}
           onUse={(t) => calcFor && setColors({ ...colors, [calcFor]: String(t) })}
+        />
+        <CalculatorDialog
+          open={maquette}
+          onClose={() => setMaquette(false)}
+          tilesPerM2={costs?.tiles_per_m2}
+          initialTab="maquette"
+          onUseColors={(c) => setColors(Object.fromEntries(TILE_COLORS.map((k) => [k, str(c[k] ?? 0)])) as Record<Color, string>)}
         />
       </DialogContent>
     </Dialog>

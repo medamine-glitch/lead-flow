@@ -5,7 +5,7 @@ import type { SheetsClient } from '../src/server/google/sheets';
 import { approveOrder, createOrder, listOrders, rejectOrder, sheetRow, updateOrder } from '../src/server/services/orders';
 import { MemoryStore } from '../src/server/store/MemoryStore';
 import { Batch } from '../src/server/store/Store';
-import { area, isCasablanca, poseFor, mafloorPrice, tilesFor } from '../src/shared/orders';
+import { area, isCasablanca, poseFor, mafloorPrice, tileSide, tilesFor, tilesForRoom } from '../src/shared/orders';
 import { testEnv } from './helpers';
 
 const HEADER = ['DATE', 'NOM DU CLIENT', 'NUMERO DE TELEPHONE', 'VILLE', 'ADRESSE DU CLIENT', 'PLINTHE ET ANGLE ', 'QUANTITÉ PAR DALLE', 'MONTANT TOTAL', 'AVANCE', 'pr  LIVRAISON', 'tva', 'mafloor prix', 'Prix final', 'STATUT COMMANDE', 'MODE PAIEMENT', 'IMPRIMMER', 'REF', 'STATUT  LIVRAISON', 'pay sapress', '', 'Q BANDE', 'Q PAR COIN', 'NOIR', 'GRIS', 'BLEU', 'ROUGE', 'JAUNE', 'ORANGE', 'VERT', 'BLEU CIEL'];
@@ -110,5 +110,20 @@ describe('pose by our team', () => {
     const base = { date: '2026-12-22', colors: {}, phone: '', prix_final: 5000, mafloor: 3000, tva: 0 } as never as Parameters<typeof sheetRow>[1];
     expect(sheetRow(header, { ...base, pose: true, pose_price: 600, pose_cost: 450 })).toEqual(['22/12/2026', 5600, 3450]);
     expect(sheetRow(header, { ...base, pose: false, pose_price: 600, pose_cost: 450 })).toEqual(['22/12/2026', 5000, 3000]);
+  });
+});
+
+describe('tiles for a room (row by row, each side rounded up)', () => {
+  it('4.4 m × 5 m with 40 cm tiles = 11 × 13 = 143 tiles = 22.88 m²', () => {
+    expect(tileSide()).toBe(0.4);
+    expect(tilesForRoom(4.4, 5)).toEqual({ rows: 11, cols: 13, tiles: 143, m2: 22.88 });
+  });
+  it('exact sides are not rounded up by float noise', () => {
+    expect(tilesForRoom(4.4, 4.4).tiles).toBe(121); // 4.4 / 0.4 = 11.000000000000002 in JS
+    expect(tilesForRoom(1.2, 0.8)).toMatchObject({ rows: 3, cols: 2, tiles: 6 });
+  });
+  it('any part of a tile counts as a whole tile; empty side = 0', () => {
+    expect(tilesForRoom(4.41, 5).rows).toBe(12);
+    expect(tilesForRoom(0, 5).tiles).toBe(0);
   });
 });

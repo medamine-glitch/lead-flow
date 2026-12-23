@@ -18,6 +18,25 @@ export function tilesFor(m2: number, costs: Pick<ProductCosts, 'tiles_per_m2'> =
   return Math.ceil(exact);
 }
 
+/** Side of one tile in metres, from tiles per m² (6.25 per m² -> 0.40 m). */
+export function tileSide(costs: Pick<ProductCosts, 'tiles_per_m2'> = DEFAULT_PRODUCT_COSTS): number {
+  return Math.round((1 / Math.sqrt(costs.tiles_per_m2 || 6.25)) * 1e6) / 1e6;
+}
+
+/**
+ * Tiles for one room, laid row by row: each side is divided by the tile side and rounded UP on its own
+ * (a cut tile is still a whole tile), then rows × columns. 4.4 m × 5 m with 40 cm tiles:
+ * 4.4 / 0.4 = 11, 5 / 0.4 = 12.5 -> 13, so 11 × 13 = 143 tiles = 22.88 m².
+ */
+export function tilesForRoom(lengthM: number, widthM: number, costs: Pick<ProductCosts, 'tiles_per_m2'> = DEFAULT_PRODUCT_COSTS): { rows: number; cols: number; tiles: number; m2: number } {
+  const side = tileSide(costs);
+  const count = (m: number) => (m > 0 ? Math.ceil(Math.round((m / side) * 1e6) / 1e6) : 0); // 4.4 / 0.4 = 11.000000000000002 -> 11
+  const rows = count(lengthM);
+  const cols = count(widthM);
+  const tiles = rows * cols;
+  return { rows, cols, tiles, m2: Math.round((tiles / (costs.tiles_per_m2 || 6.25)) * 10000) / 10000 };
+}
+
 export function tilesOf(colors: Record<string, number>): number {
   return Object.values(colors).reduce((a, n) => a + (Number(n) || 0), 0);
 }
