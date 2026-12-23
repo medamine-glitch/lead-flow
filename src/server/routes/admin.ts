@@ -15,11 +15,17 @@ import { upsertSetting } from '../services/leads';
 import { pendingCount } from '../store/retryQueue';
 import { createUser, listAllUsers, updateUser } from '../services/users';
 import { agentStats } from '../services/agentStats';
+import { dayActivity } from '../services/activity';
 
 export const teamRoutes = router();
 teamRoutes.use('*', requireAdmin);
 teamRoutes.get('/', async (c) => c.json({ users: await listAllUsers(c.var.app) }));
 teamRoutes.post('/', async (c) => c.json({ user: await createUser(c.var.app, await json(c, userCreateSchema)) }, 201));
+/** Everything done on one day (calls, notes, messages, stage moves, orders…), optionally for one person. */
+teamRoutes.get('/activity', async (c) => {
+  const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(c.req.query('day'));
+  return c.json(await dayActivity(c.var.app, day, c.req.query('user') || undefined));
+});
 /** One agent's calls, outcomes, leads by stage, wins and open follow-ups for the period (Team › agent). */
 teamRoutes.get('/:id/stats', async (c) => {
   const { from, to } = rangeSchema.parse({ from: c.req.query('from'), to: c.req.query('to') });

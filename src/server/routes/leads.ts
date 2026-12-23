@@ -32,7 +32,7 @@ leadRoutes.post('/', async (c) => {
   const b = new Batch(app.store);
   const assigned = user.role === 'admin' ? input.assigned_to : input.assigned_to || user.id;
   const res = await ingestLead(app, b, {
-    source: input.source,
+    source: input.source === 'manual' ? 'whatsapp' : input.source, // typed-in leads come from WhatsApp
     phone: input.phone,
     full_name: input.full_name,
     email: input.email,

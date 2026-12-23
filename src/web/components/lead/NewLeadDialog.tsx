@@ -19,7 +19,7 @@ const schema = z.object({
   city: z.string().max(80).optional().default(''),
   service_interest: z.string().max(200).optional().default(''),
   campaign: z.string().max(200).optional().default(''),
-  source: z.enum(['manual', 'form', 'whatsapp']).default('manual'),
+  source: z.enum(['manual', 'form', 'whatsapp']).default('whatsapp'),
   assigned_to: z.string().optional().default(''),
   note: z.string().max(1000).optional().default(''),
 });
@@ -32,7 +32,7 @@ export default function NewLeadDialog({ open, onOpenChange }: { open: boolean; o
   const openLead = useOpenLead();
   const { register, handleSubmit, formState } = useForm<Form>({
     resolver: zodResolver(schema),
-    defaultValues: { source: 'manual', assigned_to: boot.isAdmin ? '' : boot.user.id },
+    defaultValues: { source: 'whatsapp', assigned_to: boot.isAdmin ? '' : boot.user.id },
   });
   const create = useMutation({
     mutationFn: (v: Form) => api<{ lead: LeadCard; created: boolean }>('/leads', { body: v }),
@@ -74,9 +74,8 @@ export default function NewLeadDialog({ open, onOpenChange }: { open: boolean; o
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="nl-source">{t('lead.source')}</Label>
             <Select id="nl-source" {...register('source')}>
-              <option value="manual">{t('source.manual')}</option>
-              <option value="form">{t('source.form')}</option>
               <option value="whatsapp">{t('source.whatsapp')}</option>
+              <option value="form">{t('source.form')}</option>
             </Select>
           </div>
           <div className="flex flex-col gap-1.5">

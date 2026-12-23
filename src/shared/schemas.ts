@@ -48,7 +48,7 @@ export const manualLeadSchema = z.object({
   city: optStr(80),
   service_interest: optStr(200),
   campaign: optStr(),
-  source: z.enum(['manual', 'form', 'whatsapp']).default('manual'),
+  source: z.enum(['manual', 'form', 'whatsapp']).default('whatsapp'),
   assigned_to: optStr(),
   note: optStr(1000),
 });

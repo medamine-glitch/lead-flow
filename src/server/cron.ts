@@ -84,7 +84,9 @@ export async function runCron(ctx: AppCtx, tasks: CronTask[]): Promise<CronRepor
       const { applyRecurringExpenses } = await import('./services/recurring');
       await applyRecurringExpenses(ctx);
       const { refreshDailyStats } = await import('./services/stats');
-      report.stats = await refreshDailyStats(ctx);
+      const { normalizeManualSource } = await import('./services/leads');
+      const moved = await normalizeManualSource(ctx); // typed-in leads are WhatsApp leads
+      report.stats = await refreshDailyStats(ctx, moved ? { all: true } : {});
     });
   }
   return report;

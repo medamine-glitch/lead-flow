@@ -90,6 +90,22 @@ export interface IngestResult {
  */
 /** "New" only holds website-form leads nobody has talked to yet; leads added by
  *  hand or arriving on WhatsApp are already a conversation, so they start in "To call". */
+/**
+ * Leads typed in by the team come from WhatsApp conversations (the WhatsApp number is not connected to the
+ * app), so they are WhatsApp leads. Older rows saved as "manual" are moved to "whatsapp" (idempotent; run by
+ * the stats cron). Returns how many leads changed.
+ */
+export async function normalizeManualSource(ctx: AppCtx): Promise<number> {
+  const leads = await ctx.store.list('leads');
+  const manual = leads.filter((l) => l.source === 'manual');
+  if (!manual.length) return 0;
+  const b = new Batch(ctx.store);
+  const nowIso = ctx.now().toISOString();
+  for (const l of manual) b.update('leads', l.code, { source: 'whatsapp', updated_at: nowIso });
+  await b.commit();
+  return manual.length;
+}
+
 export const firstStage = (source: LeadSource | string) => (source === 'form' ? 'new' : 'to_call');
 
 export async function ingestLead(ctx: AppCtx, b: Batch, input: IngestInput): Promise<IngestResult> {
@@ -131,7 +147,7 @@ export async function ingestLead(ctx: AppCtx, b: Batch, input: IngestInput): Pro
         user_id: existing.assigned_to,
         kind: 'returned_lead',
         title: `Returning lead: ${existing.full_name || phone}`,
-        body: input.source === 'whatsapp' ? 'Sent a new WhatsApp message' : 'Submitted the form again',
+        body: input.source === 'whatsapp' && input.attribution !== 'manual' ? 'Sent a new WhatsApp message' : input.source === 'form' ? 'Submitted the form again' : 'Added again by the team',
         lead_code: existing.code,
         now: nowIso,
       });
@@ -157,7 +173,7 @@ export async function ingestLead(ctx: AppCtx, b: Batch, input: IngestInput): Pro
     assigned_to: assignee,
     first_message_at: input.first_message_at ?? '',
     last_inbound_at: input.first_message_at ?? '',
-    unread: input.source === 'whatsapp' ? 1 : 0,
+    unread: input.source === 'whatsapp' && input.attribution !== 'manual' ? 1 : 0, // typed in by the team: nothing to read
     created_at: nowIso,
     updated_at: nowIso,
   });

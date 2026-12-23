@@ -145,7 +145,7 @@ function Header({ detail, onClose, onChat }: { detail: LeadDetail; onClose: () =
             <Phone /> {t('lead.call')}
           </a>
         </Button>
-        {hasChat || l.source === 'whatsapp' ? (
+        {hasChat || (l.source === 'whatsapp' && l.attribution !== 'manual') ? (
           <Button variant="whatsapp" size="lg" onClick={onChat}>
             <MessageCircle /> {t('lead.whatsapp')}
           </Button>

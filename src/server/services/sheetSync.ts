@@ -96,7 +96,7 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
   };
   const createLead = (fields: Partial<Lead>): Lead => {
     const lead = {
-      code: newCode(), full_name: 'Client', phone_e164: '', phone_raw: '', email: '', city: '', service_interest: '', source: 'manual',
+      code: newCode(), full_name: 'Client', phone_e164: '', phone_raw: '', email: '', city: '', service_interest: '', source: 'whatsapp',
       campaign: '', utm_source: '', utm_medium: '', utm_campaign: '', utm_content: '', utm_term: '', ad_name: '', fbclid: '', fbp: '', fbc: '',
       landing_page: '', referrer: '', attribution: 'manual', stage: 'new', last_outcome: '', last_note: '', call_attempts: 0, last_call_at: '',
       next_followup_at: '', assigned_to: admin.id, deal_value: 0, lost_reason: '', first_message_at: '', last_inbound_at: '', last_outbound_at: '',

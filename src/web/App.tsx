@@ -18,6 +18,7 @@ const Orders = lazy(() => import('@/pages/Orders'));
 const Campaigns = lazy(() => import('@/pages/Campaigns'));
 const Team = lazy(() => import('@/pages/Team'));
 const AgentStats = lazy(() => import('@/pages/AgentStats'));
+const ActivityPage = lazy(() => import('@/pages/Activity'));
 const SettingsPage = lazy(() => import('@/pages/Settings'));
 
 function PageFallback() {
@@ -89,6 +90,7 @@ export default function App() {
         <Route path="/campaigns" element={<Protected admin><Campaigns /></Protected>} />
         <Route path="/team" element={<Protected admin><Team /></Protected>} />
         <Route path="/team/:id" element={<Protected admin><AgentStats /></Protected>} />
+        <Route path="/activity" element={<Protected admin><ActivityPage /></Protected>} />
         <Route path="/settings" element={<Protected admin><SettingsPage /></Protected>} />
         <Route path="*" element={<Navigate to={home} replace />} />
       </Route>
