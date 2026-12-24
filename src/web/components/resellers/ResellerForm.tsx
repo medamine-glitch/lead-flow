@@ -18,6 +18,7 @@ export interface ResellerRow {
   ice: string;
   lead_code: string;
   status: 'prospect' | 'active' | 'inactive' | string;
+  category: 'revendeur' | 'poseur' | '' | string;
   price_tile: number;
   price_plinthe: number;
   price_angle: number;
@@ -32,6 +33,8 @@ export interface ResellerRow {
 
 export const STATUS_LABEL: Record<string, string> = { prospect: 'Prospect', active: 'Actif', inactive: 'Inactif' };
 export const STATUS_COLOR: Record<string, string> = { prospect: '#6366f1', active: '#16a34a', inactive: '#64748b' };
+export const CATEGORY_LABEL: Record<string, string> = { revendeur: 'Revendeur', poseur: 'Poseur' };
+export const categoryOfRow = (r: { category?: string }) => (r.category === 'poseur' ? 'poseur' : 'revendeur');
 
 const n = (s: string) => Number(String(s).replace(',', '.')) || 0;
 
@@ -47,6 +50,7 @@ export function ResellerForm({ reseller, onClose }: { reseller?: ResellerRow; on
     address: reseller?.address ?? '',
     ice: reseller?.ice ?? '',
     status: reseller?.status ?? 'active',
+    category: reseller ? categoryOfRow(reseller) : 'revendeur',
     price_tile: reseller?.price_tile ? String(reseller.price_tile) : '',
     price_plinthe: reseller?.price_plinthe ? String(reseller.price_plinthe) : '',
     price_angle: reseller?.price_angle ? String(reseller.price_angle) : '',
@@ -73,7 +77,7 @@ export function ResellerForm({ reseller, onClose }: { reseller?: ResellerRow; on
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{reseller ? 'Modifier le revendeur' : 'Nouveau revendeur'}</DialogTitle>
+          <DialogTitle>{reseller ? 'Modifier' : 'Nouveau revendeur ou poseur'}</DialogTitle>
           <DialogDescription>Le téléphone relie le revendeur à ses commandes de la feuille.</DialogDescription>
         </DialogHeader>
         <form className="grid grid-cols-2 gap-3 text-sm" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
@@ -87,9 +91,13 @@ export function ResellerForm({ reseller, onClose }: { reseller?: ResellerRow; on
               {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </Select>
           </Field>
-          <Field label="Adresse" wide><Input value={f.address} onChange={set('address')} /></Field>
+          <Field label="Catégorie">
+            <Select value={f.category} onChange={set('category')}>
+              {Object.entries(CATEGORY_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </Select>
+          </Field>
           <Field label="ICE"><Input value={f.ice} onChange={set('ice')} /></Field>
-          <div />
+          <Field label="Adresse" wide><Input value={f.address} onChange={set('address')} /></Field>
           <p className="col-span-2 -mb-1 mt-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Prix revendeur (MAD)</p>
           <Field label="Prix par dalle"><Input inputMode="decimal" value={f.price_tile} onChange={set('price_tile')} placeholder="0" /></Field>
           <Field label="Prix par plinthe"><Input inputMode="decimal" value={f.price_plinthe} onChange={set('price_plinthe')} placeholder="0" /></Field>

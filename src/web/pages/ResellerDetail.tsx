@@ -5,7 +5,7 @@ import { Link, useParams } from 'react-router-dom';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { toast } from 'sonner';
 import { formatPhone } from '@shared/phone';
-import { ResellerForm, STATUS_COLOR, STATUS_LABEL, type ResellerRow } from '@/components/resellers/ResellerForm';
+import { CATEGORY_LABEL, categoryOfRow, ResellerForm, STATUS_COLOR, STATUS_LABEL, type ResellerRow } from '@/components/resellers/ResellerForm';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -51,7 +51,7 @@ export default function ResellerDetail() {
         {r ? (
           <div className="min-w-0 flex-1">
             <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight">
-              {r.company || r.name} <Badge color={STATUS_COLOR[r.status]}>{STATUS_LABEL[r.status] ?? r.status}</Badge>
+              {r.company || r.name} <Badge variant="outline">{CATEGORY_LABEL[categoryOfRow(r)]}</Badge> <Badge color={STATUS_COLOR[r.status]}>{STATUS_LABEL[r.status] ?? r.status}</Badge>
             </h1>
             <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
               {r.company && <span>{r.name}</span>}

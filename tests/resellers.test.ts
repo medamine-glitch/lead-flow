@@ -3,7 +3,7 @@ import { createApp } from '../src/server/app';
 import { resetMemoryLimits } from '../src/server/lib/ratelimit';
 import { getStore, resetMemoryStore } from '../src/server/store';
 import { Batch } from '../src/server/store/Store';
-import { guessMapping, parseCsv } from '../src/shared/importTable';
+import { categoryOf, guessHeaderRow, guessMapping, parseCsv, splitEmails } from '../src/shared/importTable';
 import { resellerQuote } from '../src/server/services/resellers';
 import { authed, login, testEnv } from './helpers';
 
@@ -74,6 +74,21 @@ describe('resellers', () => {
     expect(again).toMatchObject({ created: 0, updated: 0, unchanged: 2 });
   });
 
+  it('imports the SIB layout: category, second phone, several emails, "Not contacted"', async () => {
+    const { app, env, admin } = await setup();
+    const rows = [
+      { name: 'Hicham benazzouz', company: 'Quincaillerie Benazzouz', category: 'Reseller', city: 'Oujda', phone: '06 76 78 74 86', email: 'benazzouz.quincaillerie@gmail.com / Hichambenazzouz1@gmail.com', status: 'Not contacted', extra: { 'Landline / fax': '05 36 50 19 31' } },
+      { name: 'Mostapha LBAHJA', company: 'Marbre & Granit', category: 'Installer', phone: '', phone2: '07 12 16 86 53', status: 'Not contacted' },
+    ];
+    const res = await json<{ created: number; skipped: unknown[] }>(await app.request('/api/resellers/import', authed(admin, { method: 'POST', body: JSON.stringify({ rows }) }), env));
+    expect(res).toMatchObject({ created: 2, skipped: [] });
+    const list = await json<{ resellers: { name: string; category: string; status: string; email: string; phone_e164: string; extra: Record<string, string> }[] }>(await app.request('/api/resellers', authed(admin), env));
+    const h = list.resellers.find((r) => r.name === 'Hicham benazzouz')!;
+    expect(h).toMatchObject({ category: 'revendeur', status: 'prospect', email: 'benazzouz.quincaillerie@gmail.com', extra: { 'Autres emails': 'hichambenazzouz1@gmail.com', 'Landline / fax': '05 36 50 19 31' } });
+    const m = list.resellers.find((r) => r.name === 'Mostapha LBAHJA')!;
+    expect(m).toMatchObject({ category: 'poseur', phone_e164: '+212712168653' });
+  });
+
   it('portal: the reseller logs in, orders at their prices, and cannot reach staff data', async () => {
     const { app, env, admin } = await setup();
     const r = await createReseller(app, env, admin, { name: 'Karim', company: 'Sol Pro', phone: '0661000111', email: 'karim@solpro.ma', price_tile: 20, price_plinthe: 8 });
@@ -124,6 +139,44 @@ describe('resellers', () => {
     expect(d.deals).toHaveLength(2);
   });
 
+  it('Google Sheet sync: applies only rows changed in the sheet, keeps edits made in the app', async () => {
+    const { app, env, admin } = await setup();
+    const store = await getStore(env);
+    const ctx = { env, store, now: () => new Date(), waitUntil: () => {} };
+    const { syncResellerSheet } = await import('../src/server/services/resellers');
+    const { upsertSetting } = await import('../src/server/services/leads');
+    const b = new Batch(store);
+    upsertSetting(b, (await store.list('settings')).map((r) => r.key), new Date().toISOString())('reseller_sync', { enabled: true, url: 'https://docs.google.com/spreadsheets/d/x', tab: 'Contacts SIB 2026', mapping: {}, keep_extra: true });
+    await b.commit();
+    const table = [
+      ['', 'WHO THEY ARE', '', 'CONTACT DETAILS'],
+      ['', 'Full name', 'Company', 'Client category', 'City', 'Mobile', 'Status'],
+      ['9', 'Abdelghafour TEBBAI', 'Marbre Italien', 'Reseller', '', '06 45 86 01 44', 'Not contacted'],
+      ['14', 'REMCH FAISSAL', 'Extra Sol (2S)', 'Installer', '', '06 61 80 13 40', 'Not contacted'],
+    ];
+    const read = async () => ({ tab: 'Contacts SIB 2026', rows: table.map((r) => [...r]) });
+    const run1 = await syncResellerSheet(ctx, read);
+    expect(run1).toMatchObject({ rows: 2, changed: 2, created: 2 });
+
+    // the team works on a contact in the app
+    const list = await json<{ resellers: { id: string; name: string; status: string; city: string; category: string }[] }>(await app.request('/api/resellers', authed(admin), env));
+    const tebbai = list.resellers.find((r) => r.name === 'Abdelghafour TEBBAI')!;
+    await app.request(`/api/resellers/${tebbai.id}`, authed(admin, { method: 'PATCH', body: JSON.stringify({ status: 'active' }) }), env);
+
+    // nothing changed in the sheet: nothing applied, the app edit stays
+    expect(await syncResellerSheet(ctx, read)).toMatchObject({ changed: 0 });
+    // the sheet changes for the other contact only
+    table[3][4] = 'Casablanca';
+    expect(await syncResellerSheet(ctx, read)).toMatchObject({ changed: 1, updated: 1, created: 0 });
+    const after = await json<typeof list>(await app.request('/api/resellers', authed(admin), env));
+    expect(after.resellers.find((r) => r.name === 'Abdelghafour TEBBAI')?.status).toBe('active');
+    expect(after.resellers.find((r) => r.name === 'REMCH FAISSAL')).toMatchObject({ city: 'Casablanca', category: 'poseur' });
+
+    // a new row in the sheet arrives too
+    table.push(['17', 'Mostapha LBAHJA', 'Marbre & Granit', 'Installer', '', '07 12 16 86 53', 'Not contacted']);
+    expect(await syncResellerSheet(ctx, read)).toMatchObject({ changed: 1, created: 1 });
+  });
+
   it('prices: delivery added per box unless included', () => {
     const costs = { tiles_per_box: 30, box_price: 35 };
     expect(resellerQuote({ price_tile: 20, price_plinthe: 0, price_angle: 0, delivery_included: false }, { tiles: 31, plinthes: 0, angles: 0 }, costs).total).toBe(31 * 20 + 70);
@@ -141,4 +194,31 @@ describe('import file reading', () => {
     expect(guessMapping(t[0])).toEqual(['name', 'company', 'phone', 'city', 'price_tile']);
   });
 
+});
+
+describe('the SIB contacts file layout', () => {
+  const groups = ['', 'WHO THEY ARE', '', '', 'THEIR COMPANY', '', '', '', 'CONTACT DETAILS'];
+  const header = ['', 'Full name', 'Job title', 'Role / what he does', 'Company', 'Company type', 'Client category', 'City', 'Mobile', 'Mobile 2', 'Landline / fax', 'Email', 'Website / Instagram', 'Gave visit card?', 'Visit card photo', 'Status', 'Next action date', 'Notes'];
+  it('finds the header row under the group titles and matches the columns', () => {
+    expect(guessHeaderRow([groups, header, ['9', 'Abdelghafour TEBBAI']])).toBe(2);
+    const m = guessMapping(header);
+    const at = (h: string) => m[header.indexOf(h)];
+    expect(at('Full name')).toBe('name');
+    expect(at('Company')).toBe('company');
+    expect(at('Company type')).toBe('');
+    expect(at('Client category')).toBe('category');
+    expect(at('City')).toBe('city');
+    expect(at('Mobile')).toBe('phone');
+    expect(at('Mobile 2')).toBe('phone2');
+    expect(at('Landline / fax')).toBe('');
+    expect(at('Email')).toBe('email');
+    expect(at('Status')).toBe('status');
+    expect(at('Notes')).toBe('note');
+    expect(at('Job title')).toBe('');
+  });
+  it('reads categories and several emails in one cell', () => {
+    expect(categoryOf('Reseller')).toBe('revendeur');
+    expect(categoryOf('Installer')).toBe('poseur');
+    expect(splitEmails('benazzouz.quincaillerie@gmail.com / Hichambenazzouz1@gmail.com')).toEqual(['benazzouz.quincaillerie@gmail.com', 'hichambenazzouz1@gmail.com']);
+  });
 });

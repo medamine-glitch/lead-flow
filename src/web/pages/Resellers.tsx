@@ -1,18 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BellRing, KeyRound, Plus, Search, Store, Upload } from 'lucide-react';
+import { BellRing, KeyRound, Plus, RefreshCw, Search, Store, Upload } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { formatPhone } from '@shared/phone';
 import { ImportDialog } from '@/components/resellers/ImportDialog';
-import { ResellerForm, STATUS_COLOR, STATUS_LABEL, type ResellerRow } from '@/components/resellers/ResellerForm';
+import { CATEGORY_LABEL, categoryOfRow, ResellerForm, STATUS_COLOR, STATUS_LABEL, type ResellerRow } from '@/components/resellers/ResellerForm';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input, Select } from '@/components/ui/input';
 import { EmptyState, Skeleton } from '@/components/ui/misc';
 import { api, ApiError } from '@/lib/api';
-import { money, num } from '@/lib/format';
+import { money, num, relative } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 export interface ResellerStats {
@@ -45,6 +45,7 @@ export default function Resellers() {
   const { data, isLoading, error } = useQuery({ queryKey: ['resellers'], queryFn: () => api<ListData>('/resellers') });
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
+  const [category, setCategory] = useState('');
   const [sort, setSort] = useState<'revenue' | 'profit' | 'last' | 'name'>('revenue');
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -58,7 +59,7 @@ export default function Resellers() {
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const list = (data?.resellers ?? []).filter(
-      (r) => (!status || r.status === status) && (!needle || `${r.name} ${r.company} ${r.city} ${r.phone_raw} ${r.phone_e164} ${r.email}`.toLowerCase().includes(needle)),
+      (r) => (!status || r.status === status) && (!category || categoryOfRow(r) === category) && (!needle || `${r.name} ${r.company} ${r.city} ${r.phone_raw} ${r.phone_e164} ${r.email}`.toLowerCase().includes(needle)),
     );
     const by = {
       revenue: (a: (typeof list)[0], b: (typeof list)[0]) => b.stats.revenue - a.stats.revenue,
@@ -67,28 +68,38 @@ export default function Resellers() {
       name: (a: (typeof list)[0], b: (typeof list)[0]) => (a.company || a.name).localeCompare(b.company || b.name),
     }[sort];
     return [...list].sort(by);
-  }, [data, q, status, sort]);
+  }, [data, q, status, category, sort]);
+  const countOf = (c: string) => (data?.resellers ?? []).filter((r) => categoryOfRow(r) === c).length;
 
   const alert = data?.alert_days ?? 0;
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-4">
       <header className="flex flex-wrap items-center gap-2">
-        <h1 className="me-auto text-xl font-semibold tracking-tight">Revendeurs</h1>
+        <h1 className="me-auto text-xl font-semibold tracking-tight">Revendeurs & poseurs</h1>
         <Button variant="outline" onClick={() => setImporting(true)}><Upload /> Importer</Button>
         <Button onClick={() => setCreating(true)}><Plus /> Nouveau revendeur</Button>
       </header>
 
+      <SyncBar />
       {error && <p className="text-sm text-destructive">{(error as Error).message}</p>}
       {isLoading && <Skeleton className="h-64" />}
 
       {data && (
         <>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Tile label="Revendeurs" value={num(data.totals.count)} sub={`${num(data.totals.active)} actifs`} />
+            <Tile label="Partenaires" value={num(data.totals.count)} sub={`${num(data.totals.active)} actifs`} />
             <Tile label="Commandes confirmées" value={num(data.totals.orders)} />
             <Tile label="Chiffre d'affaires" value={money(data.totals.revenue, { compact: true })} />
             <Tile label="Profit" value={money(data.totals.profit, { compact: true })} good />
+          </div>
+
+          <div className="flex w-fit gap-1 rounded-xl bg-muted p-1 text-sm">
+            {[['', `Tous (${data.resellers.length})`], ['revendeur', `Revendeurs (${countOf('revendeur')})`], ['poseur', `Poseurs (${countOf('poseur')})`]].map(([k, label]) => (
+              <button key={k} type="button" onClick={() => setCategory(k)} aria-pressed={category === k} className={cn('rounded-lg px-3 py-1.5 transition-colors', category === k ? 'bg-card font-medium shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
+                {label}
+              </button>
+            ))}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -127,6 +138,7 @@ export default function Resellers() {
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
                           <span className="truncate font-medium">{r.company || r.name}</span>
+                          <Badge variant="outline">{CATEGORY_LABEL[categoryOfRow(r)]}</Badge>
                           <Badge color={STATUS_COLOR[r.status]}>{STATUS_LABEL[r.status] ?? r.status}</Badge>
                           {r.portal && <Badge variant="outline" title="Accès au portail"><KeyRound className="size-3" /> portail</Badge>}
                         </div>
@@ -172,6 +184,52 @@ function Stat({ label, value, warn }: { label: string; value: string; warn?: boo
     <div className="min-w-0">
       <div className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</div>
       <div className={cn('tabular truncate font-medium', warn && 'text-destructive')}>{value}</div>
+    </div>
+  );
+}
+
+interface SyncState {
+  config: { enabled: boolean; url: string; tab: string; mapping: Record<string, string>; keep_extra: boolean };
+  last: { at: string; tab: string; rows: number; changed: number; created: number; updated: number; skipped: number; last_change_at?: string; error?: string } | null;
+}
+
+/** Status of the automatic Google Sheet sync, with "sync now" and "stop". */
+function SyncBar() {
+  const qc = useQueryClient();
+  const { data } = useQuery({ queryKey: ['reseller-sync'], queryFn: () => api<SyncState>('/resellers/sync'), refetchInterval: 60_000 });
+  const done = () => {
+    qc.invalidateQueries({ queryKey: ['reseller-sync'] });
+    qc.invalidateQueries({ queryKey: ['resellers'] });
+  };
+  const run = useMutation({
+    mutationFn: () => api<{ last: SyncState['last'] }>('/resellers/sync/run', { method: 'POST' }),
+    onSuccess: (r) => {
+      done();
+      if (r.last?.error) toast.error(r.last.error);
+      else toast.success(r.last?.changed ? `${r.last.created} ajoutés · ${r.last.updated} mis à jour` : 'Déjà à jour');
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Échec'),
+  });
+  const stop = useMutation({
+    mutationFn: () => api('/resellers/sync', { method: 'PUT', body: { ...data!.config, enabled: false } }),
+    onSuccess: () => { done(); toast.success('Synchronisation arrêtée'); },
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Échec'),
+  });
+  if (!data?.config.enabled) return null;
+  const l = data.last;
+  return (
+    <div className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border px-3 py-2 text-xs', l?.error ? 'border-destructive/40 bg-destructive/5' : 'bg-primary/5')}>
+      <RefreshCw className="size-4 text-primary" />
+      <span>
+        <b>Synchronisé avec Google Sheet</b>{data.config.tab ? ` (onglet « ${data.config.tab} »)` : ''} toutes les 5 minutes
+        {l && !l.error && <> · {l.rows} lignes{l.last_change_at ? ` · dernier changement reçu ${relative(l.last_change_at)}` : ''}</>}
+      </span>
+      {l?.error && <span className="text-destructive">Erreur : {l.error}</span>}
+      <span className="ms-auto flex gap-1">
+        <Button size="sm" variant="ghost" disabled={run.isPending} onClick={() => run.mutate()}>Synchroniser maintenant</Button>
+        <Button size="sm" variant="ghost" asChild><a href={data.config.url} target="_blank" rel="noreferrer">Ouvrir la feuille</a></Button>
+        <Button size="sm" variant="ghost" className="text-destructive" disabled={stop.isPending} onClick={() => stop.mutate()}>Arrêter</Button>
+      </span>
     </div>
   );
 }

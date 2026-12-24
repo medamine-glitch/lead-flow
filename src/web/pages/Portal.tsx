@@ -68,7 +68,7 @@ export default function Portal({ me }: { me: PortalMe }) {
           <img src="/icons/icon.svg" alt="" className="size-8 rounded-xl" />
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-semibold">{r.company || r.name}</p>
-            <p className="truncate text-[11px] text-muted-foreground">Espace revendeur</p>
+            <p className="truncate text-[11px] text-muted-foreground">Espace professionnel</p>
           </div>
           <Button variant="ghost" size="sm" onClick={logout}><LogOut /> Quitter</Button>
         </div>

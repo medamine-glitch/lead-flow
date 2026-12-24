@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { newId, randomCode } from '../../shared/ids';
 import { mafloorPrice, deliveryFor, TILE_COLORS, tilesOf } from '../../shared/orders';
 import { normalizePhone } from '../../shared/phone';
+import { categoryOf, splitEmails } from '../../shared/importTable';
 import { productStats, type OrderItems } from '../../shared/products';
 import type { RowOf } from '../../shared/tabs';
 import { dayKey } from '../../shared/time';
@@ -25,6 +26,8 @@ type Lead = RowOf<'leads'>;
 type Deal = RowOf<'deals'>;
 
 export const RESELLER_STATUSES = ['prospect', 'active', 'inactive'] as const;
+/** Revendeur (resells our tiles) or poseur (installer who buys for their jobs). */
+export const RESELLER_CATEGORIES = ['revendeur', 'poseur'] as const;
 
 const money = z.number().min(0).max(1e6);
 export const resellerInputSchema = z.object({
@@ -36,6 +39,7 @@ export const resellerInputSchema = z.object({
   address: z.string().trim().max(300).default(''),
   ice: z.string().trim().max(40).default(''),
   status: z.enum(RESELLER_STATUSES).default('active'),
+  category: z.enum(RESELLER_CATEGORIES).default('revendeur'),
   price_tile: money.default(0),
   price_plinthe: money.default(0),
   price_angle: money.default(0),
@@ -152,7 +156,7 @@ export async function resellerDetail(ctx: AppCtx, id: string) {
 }
 
 /** Find the CRM client with this phone, or create one; mark it as a reseller client. */
-function linkLead(b: Batch, leads: Lead[], phone: string, input: Pick<ResellerInput, 'name' | 'company' | 'city' | 'phone' | 'status'>, user: SessionUser, now: string, used: Set<string>): string {
+function linkLead(b: Batch, leads: Lead[], phone: string, input: Pick<ResellerInput, 'name' | 'company' | 'city' | 'phone' | 'status'> & { category?: string }, user: SessionUser, now: string, used: Set<string>): string {
   const label = input.company ? `${input.company} (${input.name})` : input.name;
   const existing = leads.find((l) => l.phone_e164 === phone);
   if (existing) {
@@ -164,7 +168,7 @@ function linkLead(b: Batch, leads: Lead[], phone: string, input: Pick<ResellerIn
   do code = randomCode(6); while (used.has(code));
   used.add(code);
   const lead = b.append('leads', {
-    code, full_name: label, phone_e164: phone, phone_raw: input.phone, city: input.city, service_interest: 'Revendeur', source: 'revendeur',
+    code, full_name: label, phone_e164: phone, phone_raw: input.phone, city: input.city, service_interest: input.category === 'poseur' ? 'Poseur' : 'Revendeur', source: 'revendeur',
     attribution: 'manual', stage: input.status === 'prospect' ? 'new' : 'won', assigned_to: user.id, created_at: now, updated_at: now,
   });
   b.append('activity_log', { id: newId('a_'), lead_code: code, user_id: user.id, kind: 'lead_created', data: { source: 'revendeur' }, created_at: now });
@@ -261,6 +265,8 @@ export const importRowSchema = z.object({
   address: z.string().trim().max(300).default(''),
   ice: z.string().trim().max(40).default(''),
   status: z.string().trim().max(30).default(''),
+  category: z.string().trim().max(60).default(''),
+  phone2: z.string().trim().max(60).default(''),
   price_tile: z.union([z.number(), z.string()]).default(''),
   price_plinthe: z.union([z.number(), z.string()]).default(''),
   price_angle: z.union([z.number(), z.string()]).default(''),
@@ -298,21 +304,30 @@ export async function importResellers(ctx: AppCtx, user: SessionUser, raw: unkno
   const out = { created: 0, updated: 0, unchanged: 0, skipped: [] as { line: number; reason: string }[] };
   rows.forEach((row, i) => {
     const line = i + 2; // row 1 = header
-    const phone = normalizePhone(row.phone);
-    if (!phone) return void out.skipped.push({ line, reason: row.phone ? `numéro invalide: ${row.phone}` : 'pas de numéro' });
+    // main number; if missing or invalid, the second one (mobile 2 / landline)
+    const second = row.phone2.split(/[/;,|]/).map((x) => x.trim()).filter(Boolean);
+    const firstOk = normalizePhone(row.phone);
+    const phone = firstOk ?? second.map((x) => normalizePhone(x)).find(Boolean) ?? null;
+    if (!phone) return void out.skipped.push({ line, reason: row.phone || row.phone2 ? `numéro invalide: ${row.phone || row.phone2}` : 'pas de numéro' });
+    const phoneRaw = firstOk ? row.phone : second.find((x) => normalizePhone(x) === phone) ?? row.phone2;
     const name = row.name || row.company;
-    let email = row.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.email) ? row.email : '';
+    const allEmails = splitEmails(row.email);
+    let email = allEmails[0] ?? '';
+    const extraRow: Record<string, string> = { ...row.extra };
+    if (allEmails.length > 1) extraRow['Autres emails'] = allEmails.slice(1).join(' / ');
+    if (row.phone2 && firstOk) extraRow['Autre téléphone'] = row.phone2;
     if (email && (staffEmails.has(email) || (emails.has(email) && emails.get(email) !== byPhone.get(phone)?.id))) email = '';
     const values: Partial<Reseller> = {
       ...(name ? { name } : {}), ...(row.company ? { company: row.company } : {}), ...(email ? { email } : {}), ...(row.city ? { city: row.city } : {}),
       ...(row.address ? { address: row.address } : {}), ...(row.ice ? { ice: row.ice } : {}), ...(row.note ? { note: row.note } : {}),
       ...(statusOf(row.status) ? { status: statusOf(row.status) } : {}),
+      ...(row.category ? { category: categoryOf(row.category) } : {}),
       ...(num(row.price_tile) ? { price_tile: num(row.price_tile) } : {}), ...(num(row.price_plinthe) ? { price_plinthe: num(row.price_plinthe) } : {}),
       ...(num(row.price_angle) ? { price_angle: num(row.price_angle) } : {}),
     };
     const prev = byPhone.get(phone);
     if (prev) {
-      const extra = { ...((prev.extra as Record<string, string>) ?? {}), ...row.extra };
+      const extra = { ...((prev.extra as Record<string, string>) ?? {}), ...extraRow };
       const patch = Object.fromEntries(Object.entries({ ...values, extra }).filter(([k, v]) => JSON.stringify((prev as Record<string, unknown>)[k]) !== JSON.stringify(v)));
       if (!Object.keys(patch).length) return void out.unchanged++;
       b.update('resellers', prev.id, { ...patch, updated_at: now });
@@ -322,11 +337,12 @@ export async function importResellers(ctx: AppCtx, user: SessionUser, raw: unkno
     }
     if (!name) return void out.skipped.push({ line, reason: 'pas de nom' });
     const status = statusOf(row.status) || 'active';
-    const lead_code = linkLead(b, leads, phone, { name, company: row.company, city: row.city, phone: row.phone, status }, user, now, used);
+    const category = row.category ? categoryOf(row.category) : 'revendeur';
+    const lead_code = linkLead(b, leads, phone, { name, company: row.company, city: row.city, phone: phoneRaw, status, category }, user, now, used);
     const created = b.append('resellers', {
       id: newId('r_'), name, company: '', email: '', city: '', address: '', ice: '', note: '', price_tile: 0, price_plinthe: 0, price_angle: 0, ...values,
-      status, phone_e164: phone, phone_raw: row.phone, lead_code, delivery_included: false, portal: false, password_hash: '', session_version: 1,
-      extra: row.extra, created_at: now, updated_at: now,
+      status, category, phone_e164: phone, phone_raw: phoneRaw, lead_code, delivery_included: false, portal: false, password_hash: '', session_version: 1,
+      extra: extraRow, created_at: now, updated_at: now,
     });
     byPhone.set(phone, created);
     if (email) emails.set(email, created.id);
@@ -452,4 +468,115 @@ export async function resellerAlerts(ctx: AppCtx): Promise<number> {
     ctx.waitUntil(sendPushes(ctx, pushes).catch(() => {}));
   }
   return n;
+}
+
+// ---------------------------------------------------------------- Google Sheet sync
+
+const SYNC_STATE = 'resellers:sync:state'; // { [phone]: hash of the row as last applied }
+const SYNC_LAST = 'resellers:sync:last'; // { at, summary, error }
+
+export interface ResellerSyncReport {
+  at: string;
+  tab: string;
+  rows: number;
+  changed: number;
+  created: number;
+  updated: number;
+  skipped: number;
+  /** when rows changed in the sheet were last applied */
+  last_change_at?: string;
+  error?: string;
+}
+
+function hashOf(s: string): string {
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+}
+
+export async function lastResellerSync(ctx: AppCtx): Promise<ResellerSyncReport | null> {
+  const raw = await ctx.env.KV.get(SYNC_LAST);
+  return raw ? (JSON.parse(raw) as ResellerSyncReport) : null;
+}
+
+/**
+ * Read the resellers Google Sheet and apply the rows that changed in the sheet since the last run (matched by phone).
+ * Rows that did not change in the sheet are left alone, so edits made in the app are not overwritten.
+ * Rows removed from the sheet are kept in the app.
+ */
+export async function syncResellerSheet(
+  ctx: AppCtx,
+  read: (url: string, tab: string) => Promise<{ tab: string; rows: string[][] }> = (url, tab) => readGoogleSheet(ctx.env, url, tab),
+  force = false,
+): Promise<ResellerSyncReport | null> {
+  const cfg = (await loadSettings(ctx)).reseller_sync;
+  if (!cfg.enabled || !cfg.url) return null;
+  const at = ctx.now().toISOString();
+  let report: ResellerSyncReport = { at, tab: cfg.tab, rows: 0, changed: 0, created: 0, updated: 0, skipped: 0 };
+  try {
+    const { guessHeaderRow, guessMapping, rowsFromTable } = await import('../../shared/importTable');
+    const { tab, rows: table } = await read(cfg.url, cfg.tab);
+    const headerRow = guessHeaderRow(table);
+    const header = table[headerRow - 1] ?? [];
+    const saved = Object.keys(cfg.mapping).length > 0;
+    const guessed = guessMapping(header);
+    const mapping = header.map((h, i) => (saved ? (h in cfg.mapping ? cfg.mapping[h] : guessed[i]) : guessed[i])) as ReturnType<typeof guessMapping>;
+    if (!mapping.includes('phone')) throw new Error('no phone column found in the sheet');
+    const rows = rowsFromTable(table, headerRow, mapping, cfg.keep_extra);
+    const state = JSON.parse((await ctx.env.KV.get(SYNC_STATE)) ?? '{}') as Record<string, string>;
+    const next: Record<string, string> = {};
+    const changed: typeof rows = [];
+    for (const row of rows) {
+      const phones = [String(row.phone ?? ''), ...String(row.phone2 ?? '').split(/[/;,|]/)].map((p) => normalizePhone(p.trim())).filter(Boolean) as string[];
+      const key = phones[0];
+      if (!key) { report.skipped++; continue; }
+      const h = hashOf(JSON.stringify(row));
+      next[key] = h;
+      if (state[key] !== h) changed.push(row);
+    }
+    report = { ...report, tab, rows: rows.length, changed: changed.length };
+    if (changed.length) {
+      const admin = (await ctx.store.list('users')).find((u) => u.active && u.role === 'admin');
+      if (!admin) throw new Error('no admin user');
+      const res = await importResellers(ctx, { id: admin.id, role: 'admin', name: admin.name, email: admin.email, sv: admin.session_version }, { rows: changed });
+      report = { ...report, created: res.created, updated: res.updated, skipped: report.skipped + res.skipped.length };
+    }
+    if (JSON.stringify(next) !== JSON.stringify(state)) await ctx.env.KV.put(SYNC_STATE, JSON.stringify(next));
+  } catch (e) {
+    report.error = (e as Error).message;
+  }
+  // KV writes are limited (free plan: 1000 / day): save the report only when it says something new
+  const prev = await lastResellerSync(ctx);
+  report.last_change_at = report.changed ? at : prev?.last_change_at;
+  const stale = !prev || Date.parse(at) - Date.parse(prev.at) > 6 * 3600_000;
+  if (force || stale || report.changed || report.error || prev?.error) await ctx.env.KV.put(SYNC_LAST, JSON.stringify(report));
+  return report;
+}
+
+/** Read one tab of a Google Sheet shared with the service account ('' = the tab of the link's gid, else the first). */
+export async function readGoogleSheet(env: AppCtx['env'], url: string, wanted = ''): Promise<{ tab: string; tabs: string[]; rows: string[][] }> {
+  const { sheetIdOf } = await import('./sheetSync');
+  const { SheetsClient } = await import('../google/sheets');
+  const { getAccessToken } = await import('../google/auth');
+  const id = sheetIdOf(url);
+  if (!/^[A-Za-z0-9_-]{20,}$/.test(id)) throw badRequest('lien Google Sheet invalide');
+  if (!env.GOOGLE_SERVICE_ACCOUNT_EMAIL || !env.GOOGLE_PRIVATE_KEY) throw new HttpError(503, 'Google is not configured on this server');
+  const creds = { email: env.GOOGLE_SERVICE_ACCOUNT_EMAIL, privateKey: env.GOOGLE_PRIVATE_KEY };
+  const sheets = new SheetsClient({ spreadsheetId: id, getToken: () => getAccessToken(creds, env.KV) });
+  let meta;
+  try {
+    meta = await sheets.metadata();
+  } catch {
+    throw new HttpError(403, `cannot open this sheet: share it with ${env.GOOGLE_SERVICE_ACCOUNT_EMAIL} (Lecteur)`);
+  }
+  const gid = Number(url.match(/[#&?]gid=(\d+)/)?.[1] ?? NaN);
+  const tab = meta.sheets.find((s) => s.properties.title === wanted) ?? meta.sheets.find((s) => s.properties.sheetId === gid) ?? meta.sheets[0];
+  if (!tab) throw badRequest('sheet has no tabs');
+  const rows = await sheets.get(`'${tab.properties.title.replace(/'/g, "''")}'!A1:AZ5000`);
+  return { tab: tab.properties.title, tabs: meta.sheets.map((s) => s.properties.title), rows: rows.map((r) => r.map((v) => (v === null || v === undefined ? '' : String(v)))) };
+}
+
+/** Forget what was applied (next run applies every row again), e.g. when the sheet or the columns change. */
+export async function resetResellerSync(ctx: AppCtx) {
+  await ctx.env.KV.delete(SYNC_STATE);
 }

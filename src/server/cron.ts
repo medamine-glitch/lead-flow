@@ -28,6 +28,7 @@ export interface CronReport {
   adSpend?: number;
   sync?: string;
   resellerAlerts?: number;
+  resellerSheet?: string;
   errors: string[];
 }
 
@@ -78,6 +79,11 @@ export async function runCron(ctx: AppCtx, tasks: CronTask[]): Promise<CronRepor
     await step('sync', async () => {
       const { sheetSyncConfigured, runSheetSync } = await import('./services/sheetSync');
       if (sheetSyncConfigured(ctx.env)) report.sync = await runSheetSync(ctx);
+    });
+    await step('reseller-sheet', async () => {
+      const { syncResellerSheet } = await import('./services/resellers');
+      const r = await syncResellerSheet(ctx);
+      if (r) report.resellerSheet = r.error ? `error: ${r.error}` : `${r.changed} changed (${r.created} new, ${r.updated} updated)`;
     });
   }
   if (all || tasks.includes('stats')) {

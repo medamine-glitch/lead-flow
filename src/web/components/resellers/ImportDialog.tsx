@@ -7,7 +7,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input, Label, Select } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/misc';
 import { api, ApiError } from '@/lib/api';
-import { guessMapping, readTableFile, RESELLER_FIELDS, type ResellerField, type Table } from '@/lib/importTable';
+import { rowsFromTable } from '@shared/importTable';
+import { bestSheet, guessHeaderRow, guessMapping, readTableFile, RESELLER_FIELDS, type ResellerField, type Sheet, type Table } from '@/lib/importTable';
 
 interface ImportResult {
   created: number;
@@ -19,26 +20,33 @@ interface ImportResult {
 /** Import resellers from an .xlsx / .csv file or a Google Sheet: match the columns, preview, import (matched by phone). */
 export function ImportDialog({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient();
-  const [table, setTable] = useState<Table | null>(null);
+  const [sheets, setSheets] = useState<Sheet[] | null>(null);
+  const [sheetIdx, setSheetIdx] = useState(0);
+  const [googleTabs, setGoogleTabs] = useState<string[]>([]);
+  const table: Table | null = sheets?.[sheetIdx]?.rows ?? null;
   const [source, setSource] = useState('');
   const [headerRow, setHeaderRow] = useState(1);
   const [mapping, setMapping] = useState<(ResellerField | '')[]>([]);
   const [keepExtra, setKeepExtra] = useState(true);
   const [url, setUrl] = useState('');
+  const [autoSync, setAutoSync] = useState(true);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ImportResult | null>(null);
 
   const header = table?.[headerRow - 1] ?? [];
   const body = useMemo(() => (table ?? []).slice(headerRow).filter((r) => r.some((c) => c)), [table, headerRow]);
 
-  const load = (t: Table, label: string) => {
-    if (!t.length) return toast.error('Le fichier est vide');
-    // header = first row that has at least 2 filled cells
-    const h = Math.max(1, t.findIndex((r) => r.filter((c) => c).length >= 2) + 1);
-    setTable(t);
-    setSource(label);
+  const pick = (t: Table) => {
+    const h = guessHeaderRow(t);
     setHeaderRow(h);
     setMapping(guessMapping(t[h - 1] ?? []));
+  };
+  const load = (list: Sheet[], label: string, idx = bestSheet(list)) => {
+    if (!list.some((s) => s.rows.length)) return toast.error('Le fichier est vide');
+    setSheets(list);
+    setSheetIdx(idx);
+    setSource(label);
+    pick(list[idx].rows);
     setResult(null);
   };
 
@@ -46,6 +54,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
     if (!f) return;
     setBusy(true);
     try {
+      setGoogleTabs([]);
       load(await readTableFile(f), f.name);
     } catch (e) {
       toast.error((e as Error).message || 'Fichier illisible');
@@ -54,11 +63,12 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
     }
   };
 
-  const onSheet = async () => {
+  const onSheet = async (tab?: string) => {
     setBusy(true);
     try {
-      const r = await api<{ tab: string; rows: Table }>('/resellers/import/sheet', { body: { url } });
-      load(r.rows, `Google Sheet · ${r.tab}`);
+      const r = await api<{ tab: string; tabs: string[]; rows: Table }>('/resellers/import/sheet', { body: { url, tab } });
+      setGoogleTabs(r.tabs);
+      load([{ name: r.tab, rows: r.rows }], 'Google Sheet', 0);
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : 'Impossible de lire la feuille');
     } finally {
@@ -66,25 +76,26 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
     }
   };
 
-  const rows = useMemo(
-    () =>
-      body.map((r) => {
-        const o: Record<string, unknown> = { extra: {} as Record<string, string> };
-        header.forEach((h, i) => {
-          const f = mapping[i];
-          const v = (r[i] ?? '').trim();
-          if (f) o[f] = o[f] ? `${o[f]} ${v}`.trim() : v;
-          else if (keepExtra && v && h) (o.extra as Record<string, string>)[h.slice(0, 80)] = v.slice(0, 500);
-        });
-        return o;
-      }),
-    [body, header, mapping, keepExtra],
-  );
+  const rows = useMemo(() => (table ? rowsFromTable(table, headerRow, mapping, keepExtra) : []), [table, headerRow, mapping, keepExtra]);
   const hasPhone = mapping.includes('phone');
   const hasName = mapping.includes('name') || mapping.includes('company');
 
+  const fromGoogle = googleTabs.length > 0;
   const doImport = useMutation({
-    mutationFn: () => api<ImportResult>('/resellers/import', { body: { rows } }),
+    mutationFn: async (): Promise<ImportResult> => {
+      if (!(fromGoogle && autoSync)) return api<ImportResult>('/resellers/import', { body: { rows } });
+      // keep this Google Sheet in sync: save the link, tab and columns; the first run applies every row
+      const byName: Record<string, string> = {};
+      header.forEach((h, i) => { if (h) byName[h] = mapping[i] ?? ''; });
+      const r = await api<{ last: { created: number; updated: number; changed: number; skipped: number; error?: string } | null }>('/resellers/sync', {
+        method: 'PUT',
+        body: { enabled: true, url, tab: sheets![0].name, mapping: byName, keep_extra: keepExtra },
+      });
+      if (r.last?.error) throw new ApiError(400, r.last.error);
+      qc.invalidateQueries({ queryKey: ['reseller-sync'] });
+      const l = r.last ?? { created: 0, updated: 0, changed: 0, skipped: 0 };
+      return { created: l.created, updated: l.updated, unchanged: Math.max(l.changed - l.created - l.updated, 0), skipped: [] };
+    },
     onSuccess: (r) => {
       setResult(r);
       qc.invalidateQueries({ queryKey: ['resellers'] });
@@ -113,7 +124,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
               <Label htmlFor="imp-url" className="flex items-center gap-1.5"><Link2 className="size-4" /> Lien Google Sheet</Label>
               <Input id="imp-url" placeholder="https://docs.google.com/spreadsheets/d/…" value={url} onChange={(e) => setUrl(e.target.value)} />
               <p className="text-[11px] text-muted-foreground">Partagez d'abord la feuille (Lecteur) avec le compte Google de LeadFlow, comme vos autres feuilles. L'onglet ouvert dans le lien est lu.</p>
-              <Button type="button" variant="secondary" disabled={url.length < 20 || busy} onClick={onSheet}>Lire la feuille</Button>
+              <Button type="button" variant="secondary" disabled={url.length < 20 || busy} onClick={() => onSheet()}>Lire la feuille</Button>
             </div>
             {busy && <div className="col-span-full flex justify-center"><Spinner /></div>}
           </div>
@@ -123,6 +134,26 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
           <div className="flex flex-col gap-3 text-sm">
             <div className="flex flex-wrap items-center gap-3">
               <span className="text-xs text-muted-foreground">{source} · {body.length} lignes</span>
+              {(sheets!.length > 1 || googleTabs.length > 1) && (
+                <label className="flex items-center gap-2 text-xs">
+                  Onglet
+                  <Select
+                    className="h-8 w-auto text-xs"
+                    value={googleTabs.length ? sheets![0].name : String(sheetIdx)}
+                    onChange={(e) => {
+                      if (googleTabs.length) return void onSheet(e.target.value);
+                      const i = Number(e.target.value);
+                      setSheetIdx(i);
+                      pick(sheets![i].rows);
+                    }}
+                    aria-label="Onglet"
+                  >
+                    {googleTabs.length
+                      ? googleTabs.map((t) => <option key={t} value={t}>{t}</option>)
+                      : sheets!.map((s, i) => <option key={i} value={i}>{s.name}</option>)}
+                  </Select>
+                </label>
+              )}
               <label className="ms-auto flex items-center gap-2 text-xs">
                 Ligne des titres
                 <Input className="h-8 w-16" inputMode="numeric" value={headerRow} onChange={(e) => {
@@ -131,7 +162,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
                   setMapping(guessMapping(table[n - 1] ?? []));
                 }} />
               </label>
-              <Button type="button" variant="ghost" size="sm" onClick={() => setTable(null)}>Changer de fichier</Button>
+              <Button type="button" variant="ghost" size="sm" onClick={() => setSheets(null)}>Changer de fichier</Button>
             </div>
 
             <div className="overflow-x-auto rounded-xl border">
@@ -168,10 +199,19 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
               <input type="checkbox" className="size-4" checked={keepExtra} onChange={(e) => setKeepExtra(e.target.checked)} />
               Garder les autres colonnes comme informations sur la fiche du revendeur
             </label>
+            {fromGoogle && (
+              <label className="flex items-start gap-2 rounded-xl border border-primary/30 bg-primary/5 p-3 text-xs">
+                <input type="checkbox" className="mt-0.5 size-4" checked={autoSync} onChange={(e) => setAutoSync(e.target.checked)} />
+                <span>
+                  <b>Synchroniser automatiquement</b> : toutes les 5 minutes, les lignes ajoutées ou modifiées dans cette feuille sont mises à jour dans l'app.
+                  Les lignes qui ne changent pas dans la feuille ne touchent pas à ce que vous modifiez dans l'app. Supprimer une ligne de la feuille ne supprime rien dans l'app.
+                </span>
+              </label>
+            )}
             {!hasPhone && <p className="text-xs text-destructive">Choisissez la colonne « Téléphone » : elle sert à éviter les doublons.</p>}
             {hasPhone && !hasName && <p className="text-xs text-destructive">Choisissez la colonne « Nom » ou « Société ».</p>}
             <Button type="button" disabled={!hasPhone || !hasName || !body.length || doImport.isPending} onClick={() => doImport.mutate()}>
-              <Upload /> Importer {body.length} revendeurs
+              <Upload /> {fromGoogle && autoSync ? `Importer et synchroniser (${body.length} lignes)` : `Importer ${body.length} revendeurs`}
             </Button>
           </div>
         )}

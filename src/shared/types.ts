@@ -177,6 +177,17 @@ export interface Settings {
   goals: GoalSettings;
   /** Alert admins when an active reseller has not ordered for this many days (0 = off). */
   reseller_alert_days: number;
+  /** Google Sheet of resellers / installers read every 5 minutes (only rows changed in the sheet are applied). */
+  reseller_sync: ResellerSyncSettings;
+}
+
+export interface ResellerSyncSettings {
+  enabled: boolean;
+  url: string;
+  tab: string;
+  /** column name in the sheet -> field ('' = keep as info) */
+  mapping: Record<string, string>;
+  keep_extra: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -212,6 +223,7 @@ export const DEFAULT_SETTINGS: Settings = {
   rr_cursor: 0,
   goals: DEFAULT_GOALS,
   reseller_alert_days: 30,
+  reseller_sync: { enabled: false, url: '', tab: '', mapping: {}, keep_extra: true },
 };
 
 /** Lead summary sent to the board (subset of columns, keeps payload small). */

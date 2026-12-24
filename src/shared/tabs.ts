@@ -159,7 +159,7 @@ export const TABS = {
       id: 's', name: 's', company: 's', phone_e164: 's', phone_raw: 's', email: 's', city: 's', address: 's', ice: 's',
       lead_code: 's', status: 's', price_tile: 'n', price_plinthe: 'n', price_angle: 'n', delivery_included: 'b', note: 's',
       portal: 'b', password_hash: 's', session_version: 'n', last_login_at: 'd', alerted_at: 'd', extra: 'j',
-      created_at: 'd', updated_at: 'd',
+      created_at: 'd', updated_at: 'd', category: 's',
     },
   },
 } as const satisfies Record<string, { key: string; appendOnly: boolean; cols: Record<string, ColType> }>;

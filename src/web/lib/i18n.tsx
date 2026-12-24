@@ -4,7 +4,7 @@ export type Locale = 'en' | 'fr' | 'ar';
 
 const en = {
   'nav.board': 'Board', 'nav.list': 'List', 'nav.today': 'Today', 'nav.orders': 'Orders', 'nav.chats': 'Chats', 'nav.stats': 'Stats',
-  'nav.dashboard': 'Dashboard', 'nav.finance': 'Finance', 'nav.campaigns': 'Campaigns', 'nav.activity': 'Activity', 'nav.resellers': 'Resellers', 'nav.team': 'Team', 'nav.settings': 'Settings',
+  'nav.dashboard': 'Dashboard', 'nav.finance': 'Finance', 'nav.campaigns': 'Campaigns', 'nav.activity': 'Activity', 'nav.resellers': 'Resellers & installers', 'nav.team': 'Team', 'nav.settings': 'Settings',
   'common.save': 'Save', 'common.cancel': 'Cancel', 'common.add': 'Add', 'common.edit': 'Edit', 'common.search': 'Search leads…',
   'common.loading': 'Loading…', 'common.retry': 'Retry', 'common.close': 'Close', 'common.confirm': 'Confirm', 'common.all': 'All',
   'common.export': 'Export CSV', 'common.filters': 'Filters', 'common.logout': 'Log out', 'common.theme': 'Dark mode',
@@ -51,7 +51,7 @@ type Dict = Partial<Record<Key, string>>;
 
 const fr: Dict = {
   'nav.board': 'Tableau', 'nav.list': 'Liste', 'nav.today': "Aujourd'hui", 'nav.orders': 'Commandes', 'nav.chats': 'Messages', 'nav.stats': 'Stats',
-  'nav.dashboard': 'Tableau de bord', 'nav.finance': 'Finances', 'nav.campaigns': 'Campagnes', 'nav.activity': 'Activité', 'nav.resellers': 'Revendeurs', 'nav.team': 'Équipe', 'nav.settings': 'Paramètres',
+  'nav.dashboard': 'Tableau de bord', 'nav.finance': 'Finances', 'nav.campaigns': 'Campagnes', 'nav.activity': 'Activité', 'nav.resellers': 'Revendeurs & poseurs', 'nav.team': 'Équipe', 'nav.settings': 'Paramètres',
   'common.save': 'Enregistrer', 'common.cancel': 'Annuler', 'common.add': 'Ajouter', 'common.edit': 'Modifier', 'common.search': 'Rechercher…',
   'common.loading': 'Chargement…', 'common.retry': 'Réessayer', 'common.close': 'Fermer', 'common.confirm': 'Confirmer', 'common.all': 'Tous',
   'common.export': 'Exporter CSV', 'common.filters': 'Filtres', 'common.logout': 'Déconnexion', 'common.theme': 'Mode sombre',
