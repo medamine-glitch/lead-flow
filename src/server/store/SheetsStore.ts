@@ -34,6 +34,8 @@ export class RowNotFoundError extends Error {}
 const snapshots = new Map<string, Snapshot>();
 const inflight = new Map<string, Promise<void>>();
 const sheetIdCache = new Map<string, Record<string, number>>();
+/** tabs already checked / created by ensureTabs in this isolate */
+const ensured = new Set<string>();
 
 export function resetSheetsCaches(): void {
   snapshots.clear();
@@ -199,6 +201,38 @@ export class SheetsStore implements Store {
     }
     await this.load([tab], true);
     return this.get(tab, key);
+  }
+
+  /** Create missing tabs (with header row) so a new feature works on an existing spreadsheet without init-sheet. */
+  async ensureTabs(tabs: TabName[]): Promise<void> {
+    const flag = (t: TabName) => `sheets:has:${this.id}:${t}`;
+    const todo: TabName[] = [];
+    for (const t of tabs) if (!ensured.has(flag(t)) && !(await this.kv.get(flag(t)).catch(() => null))) todo.push(t);
+    if (!todo.length) return;
+    const meta = await this.client.metadata();
+    const have = new Set(meta.sheets.map((s) => s.properties.title));
+    const add = todo.filter((t) => !have.has(t));
+    if (add.length) {
+      await this.client.batchUpdate(
+        add.map((title) => ({ addSheet: { properties: { title, gridProperties: { frozenRowCount: 1, columnCount: Math.max(26, columnsOf(title).length + 4) } } } })),
+      );
+      const ids = Object.fromEntries((await this.client.metadata()).sheets.map((s) => [s.properties.title, s.properties.sheetId]));
+      await this.client.batchUpdate(
+        add.map((t) => ({
+          updateCells: {
+            range: { sheetId: ids[t], startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: columnsOf(t).length },
+            rows: [{ values: columnsOf(t).map((c) => cellData(c)) }],
+            fields: 'userEnteredValue',
+          },
+        })),
+      );
+      sheetIdCache.delete(this.id);
+      await this.kv.delete(`sheets:meta:${this.id}`).catch(() => {});
+    }
+    for (const t of todo) {
+      ensured.add(flag(t));
+      await this.kv.put(flag(t), '1').catch(() => {});
+    }
   }
 
   private async sheetIds(required: TabName[]): Promise<Record<string, number>> {

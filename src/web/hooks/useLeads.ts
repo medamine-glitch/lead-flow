@@ -40,6 +40,7 @@ export function useUpdateLead() {
       qc.invalidateQueries({ queryKey: ['leads'] });
       qc.invalidateQueries({ queryKey: ['lead', v.code] });
       qc.invalidateQueries({ queryKey: ['today'] });
+      qc.invalidateQueries({ queryKey: ['goals'] });
     },
   });
 }

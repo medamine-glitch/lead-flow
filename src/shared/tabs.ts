@@ -124,6 +124,16 @@ export const TABS = {
     appendOnly: true,
     cols: { id: 's', lead_code: 's', user_id: 's', kind: 's', data: 'j', created_at: 'd' },
   },
+  /** History of the orders sheet (Feuille 1): every row added, edited or removed, the cells that changed (old ->
+   *  new) and who edited the sheet around that time (Google Drive version history). Written by the sheet sync. */
+  sheet_changes: {
+    key: 'id',
+    appendOnly: true,
+    cols: {
+      id: 's', sheet: 's', kind: 's', line: 'n', row_key: 's', lead_code: 's', label: 's', changes: 'j', editors: 'j',
+      since: 'd', detected_at: 'd',
+    },
+  },
   /** Orders entered in the app. They wait here ("pending") until an admin approves them; approval appends the order
    *  to the orders sheet (Feuille 1), and the sheet sync then imports it like any other order. */
   orders: {

@@ -13,11 +13,17 @@ import { getAccessToken } from '../google/auth';
 import { SheetsClient } from '../google/sheets';
 import type { AppCtx } from '../context';
 import type { Env } from '../env';
+import { editorsBetween, type Editor } from '../google/drive';
+import { notify, type PushJob } from './notify';
 import { Batch, type Store } from '../store/Store';
 
-export interface OrderState { h: string; lead: string; deal: string; amount: number; won: boolean; paid: number; exp: Record<string, number> }
+export interface OrderState {
+  h: string; lead: string; deal: string; amount: number; won: boolean; paid: number; exp: Record<string, number>;
+  /** last seen cells (column header -> value, non-empty only) and line: used to show what changed in the history */
+  c?: Record<string, string>; l?: number;
+}
 export interface SubState { h: string; status: string; lead: string }
-export interface SyncState { orders: Record<string, OrderState>; landing: Record<string, SubState>; /** rules version; older states get every order recomputed once, silently */ v?: number }
+export interface SyncState { orders: Record<string, OrderState>; landing: Record<string, SubState>; /** rules version; older states get every order recomputed once, silently */ v?: number; /** last time the Drive version history was read (ISO) */ ra?: string }
 /** Bump when the money/product rules change so existing orders are recomputed (v2: mafloor prix includes livraison, products). */
 export const SYNC_RULES_VERSION = 2;
 
@@ -32,6 +38,8 @@ export interface SyncOptions {
   state: SyncState;
   dry?: boolean;
   now?: Date;
+  /** who edited the orders spreadsheet between two times (Drive version history); optional */
+  editors?: (since: string, until: string) => Promise<Editor[]>;
 }
 
 export interface SyncResult {
@@ -39,7 +47,23 @@ export interface SyncResult {
   changed: boolean;
   summary: string;
   warnings: string[];
+  /** push notifications to send (admins told about edited / removed order rows) */
+  pushes?: PushJob[];
 }
+
+export interface CellChange { col: string; old: string; new: string }
+type HistoryEvent = { kind: 'added' | 'edited' | 'removed'; key: string; line: number; lead: string; label: string; changes: CellChange[] | null };
+
+/** Cells that differ between two snapshots (column -> value). */
+export function diffCells(before: Record<string, string>, after: Record<string, string>): CellChange[] {
+  const cols = [...new Set([...Object.keys(before), ...Object.keys(after)])];
+  return cols.filter((c) => (before[c] ?? '') !== (after[c] ?? '')).map((c) => ({ col: c, old: before[c] ?? '', new: after[c] ?? '' }));
+}
+const labelOf = (c: Record<string, string> | undefined) => {
+  if (!c) return '';
+  const get = (n: string) => Object.entries(c).find(([k]) => up(k) === n)?.[1] ?? '';
+  return [get('NOM DU CLIENT') || get('NUMERO DE TELEPHONE'), get('REF')].filter(Boolean).join(' · ');
+};
 
 type Row = unknown[];
 const cell = (r: Row, i: number) => (i < 0 ? '' : String(r[i] ?? '').trim());
@@ -111,6 +135,8 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
   const stats = { ordersNew: 0, ordersChanged: 0, ordersRemoved: 0, subsNew: 0, subsChanged: 0, subsRemoved: 0, leadsNew: 0, outcomesNew: 0 };
   const warnings: string[] = [];
   const touchedLeads = new Set<string>();
+  const history: HistoryEvent[] = [];
+  let baseline = false;
   /** Bring an order's booked payment/expenses to the target amounts by appending the difference (ledger style). */
   const book = (st: OrderState, pay: number, exp: Record<string, number>, method: string, payNote: string, at: string, day: string, who: string, prefix: string) => {
     const dp = round2(pay - (st.paid || 0));
@@ -139,6 +165,15 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
       bande: col('Q BANDE'), coin: col('Q PAR COIN'),
     };
     if (C.name < 0 || C.phone < 0) throw new Error(`'${ORDERS_TAB}': columns NOM DU CLIENT / NUMERO DE TELEPHONE not found`);
+    const rawHeader = (rows[0] ?? []).map((h, i, all) => {
+      const n = String(h ?? '').trim() || `Col ${i + 1}`;
+      return all.slice(0, i).some((x) => String(x ?? '').trim() === n) ? `${n} (${i + 1})` : n;
+    });
+    const snapOf = (r: Row) => {
+      const o: Record<string, string> = {};
+      rawHeader.forEach((h, i) => { const v = cell(r, i); if (v) o[h] = v; });
+      return o;
+    };
     const colours = ['NOIR', 'GRIS', 'BLEU', 'BLEU CIEL', 'ROUGE', 'JAUNE', 'ORANGE', 'VERT', 'BEIGE', 'BLANC', 'MARRON'].map((n) => ({ n, i: header.indexOf(n) })).filter((x) => x.i >= 0);
     const migrate = (state.v ?? 1) < SYNC_RULES_VERSION;
     const seen = new Map<string, number>();
@@ -157,7 +192,11 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
       present.add(key);
       const h = hash(r);
       const prev = state.orders[key];
-      if (prev && prev.h === h && !migrate) continue;
+      const snap = snapOf(r);
+      if (prev && prev.h === h) {
+        if (!prev.c) { prev.c = snap; prev.l = lineNo; baseline = true; } // first run with history: remember cells silently
+        if (!migrate) continue;
+      }
 
       const phone = normalizePhone(raw) ?? '';
       const at = toIso(cell(r, C.date), false) || now;
@@ -234,22 +273,25 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
           id: newId('dl_'), lead_code: lead.code, title: ref ? `Commande ${ref}` : 'Commande', amount, status: isWon ? 'won' : 'open',
           user_id: admin.id, campaign: '', source: lead.source, won_at: isWon ? at : '', created_at: at, updated_at: now, items,
         });
-        const st: OrderState = { h, lead: lead.code, deal: deal.id, amount, won: isWon, paid: 0, exp: {} };
+        const st: OrderState = { h, lead: lead.code, deal: deal.id, amount, won: isWon, paid: 0, exp: {}, c: snap, l: lineNo };
+        history.push({ kind: 'added', key, line: lineNo, lead: lead.code, label: labelOf(snap), changes: Object.entries(snap).map(([col, v]) => ({ col, old: '', new: v })) });
         book(st, payAmount, exp, method, payNote, at, day, who, '');
         b.append('notes', { id: newId('n_'), lead_code: lead.code, user_id: admin.id, body: noteBody, created_at: at });
         state.orders[key] = st;
         touchedLeads.add(lead.code);
         stats.ordersNew++;
       } else {
-        // edited order: update what it produced
+        // edited order: update what it produced (compare BEFORE prev.h is overwritten below)
+        const edited = prev.h !== h;
         b.update('deals', prev.deal, { amount, status: isWon ? 'won' : 'open', title: ref ? `Commande ${ref}` : 'Commande', won_at: isWon ? at : '', updated_at: now, items });
         book(prev, payAmount, exp, method, payNote, at, day, who, `Correction feuille (ligne ${lineNo}): `);
-        if (prev.h !== h) b.append('notes', { id: newId('n_'), lead_code: prev.lead, user_id: admin.id, body: `Mise a jour depuis la feuille\n${noteBody}`, created_at: now });
+        if (edited) b.append('notes', { id: newId('n_'), lead_code: prev.lead, user_id: admin.id, body: `Mise a jour depuis la feuille\n${noteBody}`, created_at: now });
         const lead = leadByCode.get(prev.lead);
         if (lead && isWon && !prev.won && lead.stage !== 'won') patchLead(lead.code, { stage: 'won', last_outcome: 'became_client', next_followup_at: '', lost_reason: '' });
-        Object.assign(prev, { h, amount, won: isWon });
+        if (edited) history.push({ kind: 'edited', key, line: lineNo, lead: prev.lead, label: labelOf(snap), changes: prev.c ? diffCells(prev.c, snap) : null });
+        Object.assign(prev, { h, amount, won: isWon, c: snap, l: lineNo });
         touchedLeads.add(prev.lead);
-        if (prev.h !== h) stats.ordersChanged++;
+        if (edited) stats.ordersChanged++;
       }
     }
     // rows removed from the sheet
@@ -260,6 +302,7 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
       st.amount = 0; st.won = false;
       b.append('notes', { id: newId('n_'), lead_code: st.lead, user_id: admin.id, body: `Commande supprimee de la feuille (deal annule)`, created_at: now });
       touchedLeads.add(st.lead);
+      history.push({ kind: 'removed', key, line: st.l ?? 0, lead: st.lead, label: labelOf(st.c), changes: st.c ? Object.entries(st.c).map(([col, v]) => ({ col, old: v, new: '' })) : null });
       delete state.orders[key];
       stats.ordersRemoved++;
     }
@@ -383,11 +426,50 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
   if (migrated && !opts.dry) state.v = SYNC_RULES_VERSION;
   const changes = migrated || Object.values(stats).some((v) => v > 0);
   const summary = `${migrated ? 'rules v' + SYNC_RULES_VERSION + ' applied | ' : ''}orders +${stats.ordersNew} ~${stats.ordersChanged} -${stats.ordersRemoved} | website +${stats.subsNew} ~${stats.subsChanged} -${stats.subsRemoved} | new leads ${stats.leadsNew} | new outcomes ${stats.outcomesNew}`;
-  if (!changes) return { changed: false, summary: 'no changes', warnings };
+  if (!changes) return baseline && !opts.dry ? { changed: true, summary: 'no changes (history baseline saved)', warnings } : { changed: false, summary: 'no changes', warnings };
   if (opts.dry) return { changed: false, summary: `${summary} (dry run, nothing written)`, warnings };
+  const pushes: PushJob[] = [];
+  if (history.length) {
+    // a row whose date / phone / REF changed shows up as removed + added on the same line: one edit
+    for (const rm of history.filter((e) => e.kind === 'removed' && e.line)) {
+      const add = history.find((e) => e.kind === 'added' && e.line === rm.line);
+      if (!add) continue;
+      const before = Object.fromEntries((rm.changes ?? []).map((c) => [c.col, c.old]));
+      const after = Object.fromEntries((add.changes ?? []).map((c) => [c.col, c.new]));
+      Object.assign(add, { kind: 'edited', changes: rm.changes ? diffCells(before, after) : null });
+      history.splice(history.indexOf(rm), 1);
+    }
+    const until = now;
+    const floor = new Date(Date.parse(now) - 15 * 60_000).toISOString();
+    const since = state.ra && state.ra > floor ? state.ra : floor;
+    let editors: Editor[] = [];
+    if (opts.editors) {
+      try {
+        editors = await opts.editors(since, until);
+      } catch (e) {
+        warnings.push(`historique: auteur inconnu (${(e as Error).message})`);
+      }
+    }
+    state.ra = until;
+    await store.ensureTabs?.(['sheet_changes']);
+    for (const e of history) {
+      // changes === null: the row changed before the history existed (old values unknown, time unknown): no author
+      b.append('sheet_changes', { id: newId('sc_'), sheet: 'orders', kind: e.kind, line: e.line, row_key: e.key, lead_code: e.lead, label: e.label, changes: e.changes, editors: e.changes === null ? [] : editors, since: e.changes === null ? '' : since, detected_at: now } as never);
+    }
+    // tell the admins when existing rows were edited or removed (not for new rows, not when only the app wrote)
+    const sensitive = history.filter((e) => e.kind !== 'added' && e.changes !== null);
+    const humans = editors.filter((x) => !x.app);
+    if (sensitive.length && (humans.length || !editors.length)) {
+      const who = humans.length ? humans.map((x) => x.name).join(', ') : 'auteur inconnu';
+      const what = `${sensitive.filter((e) => e.kind === 'edited').length} modifiée(s), ${sensitive.filter((e) => e.kind === 'removed').length} supprimée(s)`;
+      for (const u of users.filter((x) => x.role === 'admin' && x.active)) {
+        notify(b, pushes, { user_id: u.id, kind: 'sheet_changed', title: 'Feuille commandes modifiée', body: `${what} · ${who} · ${sensitive.map((e) => `ligne ${e.line} ${e.label}`).join(', ').slice(0, 160)}`, now });
+      }
+    }
+  }
   const res = await b.commit();
   if (res.queued) throw new Error('Google Sheets unavailable: nothing written, will retry');
-  return { changed: true, summary, warnings };
+  return { changed: true, summary, warnings, pushes };
 }
 
 // ---------------------------------------------------------------- cron Worker runner (state in KV)
@@ -417,8 +499,14 @@ export async function runSheetSync(ctx: AppCtx): Promise<string> {
     landingClient: landingId ? client(landingId) : null,
     landingTab: env.SYNC_LANDING_TAB || 'Sheet1',
     state,
+    now: ctx.now(),
+    editors: (since, until) => editorsBetween(() => getAccessToken(creds, env.KV), ordersId, since, until),
   });
   if (res.changed) await env.KV.put(SYNC_STATE_KEY, JSON.stringify(state));
+  if (res.pushes?.length) {
+    const { sendPushes } = await import('./push');
+    await sendPushes(ctx, res.pushes).catch((e) => console.warn('sync pushes', (e as Error).message));
+  }
   if (res.warnings.length) console.warn('sync warnings', res.warnings.join(' | '));
   return res.summary;
 }

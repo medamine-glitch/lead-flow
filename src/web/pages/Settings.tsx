@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Copy, Download, ExternalLink, RefreshCw, XCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import type { Outcome, Settings as S, Stage } from '@shared/types';
+import { DEFAULT_GOALS, type GoalSettings, type Outcome, type Settings as S, type Stage } from '@shared/types';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input, Label, Select, Textarea } from '@/components/ui/input';
@@ -40,6 +40,7 @@ function useSave() {
       toast.success(t('common.saved'));
       qc.invalidateQueries({ queryKey: ['settings'] });
       qc.invalidateQueries({ queryKey: ['me'] });
+      qc.invalidateQueries({ queryKey: ['goals'] });
     },
     onError: (e) => toast.error(e instanceof ApiError ? `${e.message}` : 'Failed'),
   });
@@ -56,6 +57,7 @@ export default function Settings() {
         <TabsList className="w-full justify-start">
           <TabsTrigger value="general">{t('settings.general')}</TabsTrigger>
           <TabsTrigger value="reminders">{t('settings.reminders')}</TabsTrigger>
+          <TabsTrigger value="goals">Objectifs</TabsTrigger>
           <TabsTrigger value="stages">{t('settings.stages')}</TabsTrigger>
           <TabsTrigger value="outcomes">{t('settings.outcomes')}</TabsTrigger>
           <TabsTrigger value="integrations">{t('settings.integrations')}</TabsTrigger>
@@ -64,6 +66,7 @@ export default function Settings() {
         </TabsList>
         <TabsContent value="general"><General data={data} /></TabsContent>
         <TabsContent value="reminders"><ReminderRules data={data} /></TabsContent>
+        <TabsContent value="goals"><GoalsEditor data={data} /></TabsContent>
         <TabsContent value="stages"><StagesEditor stages={data.stages} /></TabsContent>
         <TabsContent value="outcomes"><OutcomesEditor outcomes={data.outcomes} /></TabsContent>
         <TabsContent value="integrations"><Integrations data={data} /></TabsContent>
@@ -421,4 +424,62 @@ function save(blob: Blob, name: string) {
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+/** Daily goals and points for the team (shown on each agent's Today page and in Activity › Objectifs). */
+function GoalsEditor({ data }: { data: SettingsData }) {
+  const save = useSave();
+  const [g, setG] = useState<GoalSettings>({ ...DEFAULT_GOALS, ...data.settings.goals, points: { ...DEFAULT_GOALS.points, ...data.settings.goals?.points } });
+  const target = (k: 'calls' | 'reached' | 'orders' | 'sales', label: string, hint: string) => (
+    <Field label={label} hint={hint}>
+      <Input type="number" min={0} value={String(g[k])} onChange={(e) => setG({ ...g, [k]: Math.max(0, Math.round(Number(e.target.value) || 0)) })} />
+    </Field>
+  );
+  const pts = (k: keyof GoalSettings['points'], label: string) => (
+    <Field label={label}>
+      <Input type="number" min={0} value={String(g.points[k])} onChange={(e) => setG({ ...g, points: { ...g.points, [k]: Math.max(0, Math.round(Number(e.target.value) || 0)) } })} />
+    </Field>
+  );
+  return (
+    <div className="flex flex-col gap-4">
+      <Card>
+        <CardHeader>
+          <CardTitle>Objectifs du jour</CardTitle>
+          <CardDescription>Chaque agent voit ses objectifs et ses points sur la page Today. Vous voyez tout le monde dans Activité › Objectifs. 0 = pas d’objectif pour cette ligne.</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-4 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <Toggle checked={g.enabled} onChange={(v) => setG({ ...g, enabled: v })} label="Activer les objectifs et les points" />
+          </div>
+          {target('calls', 'Appels par jour', 'Tous les appels notés, joints ou non.')}
+          {target('reached', 'Personnes jointes par jour', 'Appels sauf « pas de réponse » et « mauvais numéro ».')}
+          {target('orders', 'Commandes envoyées par jour', 'Commandes envoyées pour validation (sauf refusées).')}
+          {target('sales', 'Ventes par jour', 'Leads passés en Gagné.')}
+          <div className="flex flex-col gap-2 sm:col-span-2">
+            <p className="text-sm font-medium">Objectifs automatiques (selon le travail de chaque agent)</p>
+            <Toggle checked={g.smart_followups} onChange={(v) => setG({ ...g, smart_followups: v })} label="Faire toutes les relances prévues aujourd’hui et en retard" />
+            <Toggle checked={g.smart_new_leads} onChange={(v) => setG({ ...g, smart_new_leads: v })} label="Appeler tous ses nouveaux leads (arrivés avant la fin de la journée de travail)" />
+          </div>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Points</CardTitle>
+          <CardDescription>Gagnés à chaque action. Le bonus s’ajoute quand tous les objectifs du jour sont atteints. Les jours de suite donnent la série 🔥, et le classement additionne les points de la semaine et du mois.</CardDescription>
+        </CardHeader>
+        <CardContent className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+          {pts('call', 'Par appel')}
+          {pts('reached', 'Par personne jointe (en plus)')}
+          {pts('followup', 'Par relance faite')}
+          {pts('new_lead', 'Par nouveau lead appelé')}
+          {pts('order', 'Par commande')}
+          {pts('sale', 'Par vente')}
+          {pts('day_bonus', 'Bonus journée réussie')}
+          <Button className="col-span-2 self-end sm:col-span-4 sm:justify-self-end" onClick={() => save.mutate({ path: '/settings', method: 'PATCH', body: { goals: g } })}>
+            Enregistrer
+          </Button>
+        </CardContent>
+      </Card>
+    </div>
+  );
 }

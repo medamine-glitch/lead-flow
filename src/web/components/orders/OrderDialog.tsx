@@ -88,6 +88,7 @@ export function OrderDialog({ lead, order, onClose }: { lead?: { code: string; f
     onSuccess: () => {
       toast.success(order ? 'Commande modifiée' : 'Commande envoyée pour validation');
       qc.invalidateQueries({ queryKey: ['orders'] });
+      qc.invalidateQueries({ queryKey: ['goals'] });
       qc.invalidateQueries({ queryKey: ['lead'] });
       onClose();
     },

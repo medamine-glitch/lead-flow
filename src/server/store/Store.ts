@@ -33,6 +33,8 @@ export interface Store {
   commit(ops: WriteOp[]): Promise<CommitResult>;
   /** Flush writes that previously failed (called by the cron Worker). Returns number flushed. */
   flushRetryQueue(): Promise<number>;
+  /** Create tabs that do not exist yet, with their header row (Sheets only; tabs added after the first setup). */
+  ensureTabs?(tabs: TabName[]): Promise<void>;
 }
 
 /** Unit of work: collect writes during a request, commit once (1 Sheets write request). */

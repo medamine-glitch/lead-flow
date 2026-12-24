@@ -6,6 +6,7 @@ import { requireAuth } from './hono';
 import { HttpError } from './lib/http';
 import './hooks';
 import { accountRoutes, settingsRoutes, teamRoutes } from './routes/admin';
+import { goalRoutes } from './routes/goals';
 import { authRoutes } from './routes/auth';
 import { dealRoutes } from './routes/calls';
 import { campaignRoutes, dashboardRoutes, expenseRoutes, financeRoutes, paymentRoutes } from './routes/finance';
@@ -63,6 +64,7 @@ export function createApp() {
     ['/campaigns', campaignRoutes],
     ['/dashboard', dashboardRoutes],
     ['/team', teamRoutes],
+    ['/goals', goalRoutes],
     ['/settings', settingsRoutes],
     ['/account', accountRoutes],
   ];

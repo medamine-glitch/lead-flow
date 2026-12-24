@@ -16,6 +16,7 @@ import { api, ApiError } from '@/lib/api';
 import { fromLocalInput, relative, timeOnly } from '@/lib/format';
 import { useI18n, type TKey } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
+import { MyGoals } from '@/components/goals/Goals';
 
 interface Row {
   lead: LeadCard;
@@ -63,6 +64,8 @@ export default function Today() {
         )}
       </header>
 
+      <MyGoals />
+
       {data && (
         <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
           {SECTIONS.map((s) => (
@@ -103,6 +106,7 @@ function TodayRow({ row, section }: { row: Row; section: string }) {
   const l = row.lead;
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['today'] });
+      qc.invalidateQueries({ queryKey: ['goals'] });
     qc.invalidateQueries({ queryKey: ['leads'] });
   };
   const snooze = useMutation({

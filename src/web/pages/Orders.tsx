@@ -32,6 +32,7 @@ export default function Orders() {
     onSuccess: (_d, v) => {
       toast.success(v.action === 'approve' ? 'Validée et ajoutée à la feuille des commandes' : 'Commande refusée');
       qc.invalidateQueries({ queryKey: ['orders'] });
+      qc.invalidateQueries({ queryKey: ['goals'] });
     },
     onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Échec'),
   });

@@ -4,19 +4,24 @@ import {
   BellOff,
   ChevronLeft,
   ChevronRight,
+  FileClock,
   CircleDollarSign,
   ClipboardCheck,
   Handshake,
+  ListChecks,
   History,
   MessageCircle,
   PhoneCall,
   ShoppingCart,
   StickyNote,
+  Target,
   UserPlus,
   UserRoundCheck,
   type LucideIcon,
 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
+import { SheetHistory } from '@/components/activity/SheetHistory';
+import { GoalsCard, Ranking, useGoals } from '@/components/goals/Goals';
 import { formatPhone } from '@shared/phone';
 import { OutcomeBadge, StageBadge } from '@/components/lead/bits';
 import { Button } from '@/components/ui/button';
@@ -100,7 +105,10 @@ export default function Activity() {
     else p.delete(k);
     setParams(p, { replace: true });
   };
+  const view = params.get('view') === 'goals' ? 'goals' : params.get('view') === 'sheet' ? 'sheet' : 'log';
+  const goals = useGoals(day === today ? undefined : day, user !== 'all' && user !== 'system' ? user : undefined);
   const { data, isLoading, error } = useQuery({
+    enabled: view === 'log',
     queryKey: ['activity', day, user],
     queryFn: () => api<{ day: string; events: Ev[]; summary: Summary[] }>(`/team/activity?day=${day}&user=${encodeURIComponent(user)}`),
     refetchInterval: day === today ? 60_000 : false,
@@ -144,15 +152,50 @@ export default function Activity() {
           <option value="system">Système (site, WhatsApp, feuilles)</option>
         </Select>
       </header>
+      <div className="flex max-w-full overflow-x-auto rounded-xl bg-muted p-1 text-sm scrollbar-none sm:self-start">
+        {(
+          [
+            ['log', 'Journal', ListChecks],
+            ['goals', 'Objectifs & points', Target],
+            ['sheet', 'Feuille commandes', FileClock],
+          ] as const
+        ).map(([k, label, Icon]) => (
+          <button key={k} onClick={() => setParam('view', k === 'log' ? '' : k)} className={cn('flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5', view === k && 'bg-card shadow-sm')}>
+            <Icon className="size-4" /> {label}
+          </button>
+        ))}
+      </div>
       <p className="-mt-2 text-sm text-muted-foreground">
         {dateOnly(day + 'T12:00:00Z')}
         {day === today && ' · se met à jour chaque minute'}
       </p>
 
-      {error && <p className="text-sm text-destructive">{(error as Error).message}</p>}
-      {isLoading && <Skeleton className="h-64" />}
+      {view === 'sheet' && <SheetHistory />}
 
-      {data && data.summary.length > 0 && (
+      {view === 'goals' && (
+        <>
+          {goals.isLoading && <Skeleton className="h-64" />}
+          {goals.data && !goals.data.enabled && <p className="text-sm text-muted-foreground">Les objectifs sont désactivés (Paramètres › Objectifs).</p>}
+          {goals.data?.enabled && (
+            <div className="grid gap-3 lg:grid-cols-[3fr_2fr]">
+              <div className="flex flex-col gap-3">
+                {goals.data.people.map((p) => (
+                  <GoalsCard key={p.user_id} p={p} compact />
+                ))}
+                {goals.data.people.length === 0 && <EmptyState icon={Target} title="Personne à suivre" hint="Ajoutez des agents dans Équipe." />}
+              </div>
+              <div>
+                <Ranking data={goals.data} />
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      {view === 'log' && error && <p className="text-sm text-destructive">{(error as Error).message}</p>}
+      {view === 'log' && isLoading && <Skeleton className="h-64" />}
+
+      {view === 'log' && data && data.summary.length > 0 && (
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {data.summary.map((s) => {
             const id = s.user_id || 'system';
@@ -209,9 +252,9 @@ export default function Activity() {
         </div>
       )}
 
-      {data && data.events.length === 0 && <EmptyState icon={History} title="Aucune activité" hint="Rien n’a été fait ce jour-là (ou par cette personne)." />}
+      {view === 'log' && data && data.events.length === 0 && <EmptyState icon={History} title="Aucune activité" hint="Rien n’a été fait ce jour-là (ou par cette personne)." />}
 
-      {groups.map((g) => (
+      {view === 'log' && groups.map((g) => (
         <section key={g.hour} className="flex flex-col gap-2">
           <h2 className="sticky top-14 z-10 -mx-1 bg-background/95 px-1 py-1 text-xs font-semibold text-muted-foreground backdrop-blur">{g.hour}</h2>
           <Card className="divide-y">

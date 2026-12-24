@@ -68,6 +68,7 @@ export default function QuickLogDialog({ lead, onClose }: { lead: MiniLead; onCl
       qc.invalidateQueries({ queryKey: ['leads'] });
       qc.invalidateQueries({ queryKey: ['lead', lead.code] });
       qc.invalidateQueries({ queryKey: ['today'] });
+      qc.invalidateQueries({ queryKey: ['goals'] });
       toast.success(res.plan.dueAt ? `Call logged · next follow-up ${relative(res.plan.dueAt)}` : 'Call logged');
       onClose();
       if (res.plan.createDeal) openWon({ ...lead, ...res.lead });

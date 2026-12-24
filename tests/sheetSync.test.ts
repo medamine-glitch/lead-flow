@@ -107,3 +107,66 @@ describe('orders products (rules v2)', () => {
     expect(fix).toMatchObject({ category: 'mafloor', amount: -35, date: '2026-12-05' }); // correction on the order's date
   });
 });
+
+describe('orders sheet history (who changed what)', () => {
+  const OH = ['DATE', 'NOM DU CLIENT', 'NUMERO DE TELEPHONE', 'VILLE', 'MONTANT TOTAL', 'AVANCE', 'pr LIVRAISON', 'tva', 'mafloor prix', 'Prix final', 'STATUT COMMANDE', 'REF'];
+  const A = ['05/12/2026', 'Asaad', '0669399959', 'Fes', '', '', '260', '', '7384', '8424', 'Confirmer', 'X1'];
+  const B = ['06/12/2026', 'Badr', '0661111111', 'Rabat', '', '', '70', '', '900', '1200', 'Confirmer', 'X2'];
+  const editors = async () => [{ name: 'Fournisseur', email: 'supplier@example.com' }];
+  const setupRun = async () => {
+    const store = await setup();
+    const state: SyncState = { orders: {}, landing: {} };
+    let t = Date.parse('2026-12-16T10:00:00Z');
+    const run = (rows: unknown[][]) => {
+      t += 5 * 60_000;
+      return syncSheets({ store, ordersClient: fakeClient(rows), ordersTab: 'Feuille 1', landingClient: null, landingTab: '', state, now: new Date(t), editors });
+    };
+    return { store, state, run };
+  };
+
+  it('logs new rows, then cell-by-cell edits with who edited, and warns the admins', async () => {
+    const { store, run } = await setupRun();
+    await run([OH, A, B]);
+    let h = await store.list('sheet_changes');
+    expect(h.map((x) => x.kind)).toEqual(['added', 'added']);
+    await run([OH, A, [...B.slice(0, 8), '1000', '1300', 'Confirmer', 'X2']]);
+    h = await store.list('sheet_changes');
+    const e = h.find((x) => x.kind === 'edited')!;
+    expect(e).toMatchObject({ line: 3, label: 'Badr · X2', editors: [{ name: 'Fournisseur', email: 'supplier@example.com' }] });
+    expect(e.changes).toEqual([
+      { col: 'mafloor prix', old: '900', new: '1000' },
+      { col: 'Prix final', old: '1200', new: '1300' },
+    ]);
+    // the corrected price reaches the app (regression: edits used to be counted as "no changes")
+    const badr = (await store.list('leads')).find((l) => l.full_name === 'Badr')!;
+    expect((await store.list('payments')).filter((p) => p.lead_code === badr.code).reduce((a, p) => a + p.amount, 0)).toBe(1300);
+    const notes = (await store.list('notifications')).filter((n) => n.kind === 'sheet_changed');
+    expect(notes.length).toBeGreaterThan(0);
+    expect(notes[0].body).toContain('Fournisseur');
+  });
+
+  it('a changed phone / REF is one edit (not removed + added), and a removed row keeps its old values', async () => {
+    const { store, run } = await setupRun();
+    await run([OH, A, B]);
+    await run([OH, A, [...B.slice(0, 11), 'X2-bis']]);
+    let h = (await store.list('sheet_changes')).filter((x) => x.kind !== 'added' || x.detected_at > '2026-12-16T10:05:00Z');
+    expect(h.map((x) => x.kind)).toEqual(['edited']);
+    expect(h[0].changes).toEqual([{ col: 'REF', old: 'X2', new: 'X2-bis' }]);
+    await run([OH, A]);
+    h = (await store.list('sheet_changes')).filter((x) => x.kind === 'removed');
+    expect(h).toHaveLength(1);
+    expect(h[0]).toMatchObject({ line: 3, label: 'Badr · X2-bis' });
+    expect(h[0].changes).toContainEqual({ col: 'NOM DU CLIENT', old: 'Badr', new: '' });
+  });
+
+  it('an existing state without cell snapshots is completed silently (no fake history)', async () => {
+    const { store, state, run } = await setupRun();
+    await run([OH, A]);
+    for (const o of Object.values(state.orders)) delete o.c;
+    const before = (await store.list('sheet_changes')).length;
+    const r = await run([OH, A]);
+    expect(r).toMatchObject({ changed: true, summary: 'no changes (history baseline saved)' });
+    expect((await store.list('sheet_changes')).length).toBe(before);
+    expect(Object.values(state.orders)[0].c).toMatchObject({ 'NOM DU CLIENT': 'Asaad', REF: 'X1' });
+  });
+});

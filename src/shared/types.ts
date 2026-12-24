@@ -127,6 +127,32 @@ export interface WorkingHours {
   days: number[]; // 0=Sun..6=Sat
 }
 
+/** Daily goals and points (Activity › Objectifs, and each agent's Today page). 0 = no target for that line. */
+export interface GoalSettings {
+  enabled: boolean;
+  /** Fixed daily targets set by the admin. */
+  calls: number;
+  reached: number;
+  orders: number;
+  sales: number;
+  /** Smart goals from each agent's workload: follow-ups due today/overdue, and new leads not called yet. */
+  smart_followups: boolean;
+  smart_new_leads: boolean;
+  /** Points per action, and the bonus when every goal of the day is met. */
+  points: { call: number; reached: number; followup: number; new_lead: number; order: number; sale: number; day_bonus: number };
+}
+
+export const DEFAULT_GOALS: GoalSettings = {
+  enabled: true,
+  calls: 30,
+  reached: 10,
+  orders: 0,
+  sales: 0,
+  smart_followups: true,
+  smart_new_leads: true,
+  points: { call: 1, reached: 2, followup: 3, new_lead: 3, order: 10, sale: 20, day_bonus: 30 },
+};
+
 export interface Settings {
   count_form_leads: boolean;
   /** Agents see every lead, follow-up and chat (small team); reminders go to every active user. */
@@ -148,6 +174,7 @@ export interface Settings {
   daily_summary_time: string;
   public_api_key_version: number;
   rr_cursor: number;
+  goals: GoalSettings;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -181,6 +208,7 @@ export const DEFAULT_SETTINGS: Settings = {
   daily_summary_time: '08:30',
   public_api_key_version: 1,
   rr_cursor: 0,
+  goals: DEFAULT_GOALS,
 };
 
 /** Lead summary sent to the board (subset of columns, keeps payload small). */

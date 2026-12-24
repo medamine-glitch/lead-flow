@@ -5,9 +5,10 @@
  */
 import { b64Decode, b64urlEncode } from '../lib/crypto';
 
-const SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
+/** Sheets read/write + Drive read-only (version history of the orders sheet: who edited it). */
+const SCOPE = 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.readonly';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
-const KV_KEY = 'google:token';
+const KV_KEY = 'google:token:v2'; // v2: token with the Drive scope
 const TTL_SECONDS = 55 * 60;
 
 export interface GoogleCreds {

@@ -26,6 +26,14 @@ teamRoutes.get('/activity', async (c) => {
   const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(c.req.query('day'));
   return c.json(await dayActivity(c.var.app, day, c.req.query('user') || undefined));
 });
+/** History of the orders sheet: rows added / edited / removed, cells old -> new, and who edited (newest first). */
+teamRoutes.get('/sheet-history', async (c) => {
+  const app = c.var.app;
+  await app.store.ensureTabs?.(['sheet_changes']);
+  const limit = Math.min(Math.max(Number(c.req.query('limit')) || 300, 1), 2000);
+  const rows = (await app.store.list('sheet_changes', { fresh: true })).sort((a, b) => (a.detected_at < b.detected_at ? 1 : a.detected_at > b.detected_at ? -1 : 0));
+  return c.json({ changes: rows.slice(0, limit), total: rows.length });
+});
 /** One agent's calls, outcomes, leads by stage, wins and open follow-ups for the period (Team › agent). */
 teamRoutes.get('/:id/stats', async (c) => {
   const { from, to } = rangeSchema.parse({ from: c.req.query('from'), to: c.req.query('to') });
@@ -81,6 +89,16 @@ const settingsPatchSchema = z
     quick_replies: z.array(z.string().min(1).max(1000)).max(30),
     capi_enabled: z.boolean(),
     daily_summary_time: z.string().regex(/^\d{2}:\d{2}$/),
+    goals: z.object({
+      enabled: z.boolean(),
+      calls: z.number().int().min(0).max(1000),
+      reached: z.number().int().min(0).max(1000),
+      orders: z.number().int().min(0).max(100),
+      sales: z.number().int().min(0).max(100),
+      smart_followups: z.boolean(),
+      smart_new_leads: z.boolean(),
+      points: z.object({ call: z.number().int().min(0).max(1000), reached: z.number().int().min(0).max(1000), followup: z.number().int().min(0).max(1000), new_lead: z.number().int().min(0).max(1000), order: z.number().int().min(0).max(1000), sale: z.number().int().min(0).max(1000), day_bonus: z.number().int().min(0).max(1000) }),
+    }),
   })
   .partial();
 
