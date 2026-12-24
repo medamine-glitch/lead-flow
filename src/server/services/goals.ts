@@ -97,6 +97,7 @@ export function scoreDay(t: Data, ix: ReturnType<typeof index>, settings: Settin
   const calls = ix.callsByUserDay.get(`${userId}|${day}`) ?? [];
   const reached = calls.filter((c) => !NOT_CONTACTED.includes(c.outcome)).length;
   const calledToday = new Set(calls.map((c) => c.lead_code));
+  const live = start <= Date.now() && Date.now() < end; // the day being played right now
   const orders = t.orders.filter((o) => o.created_by === userId && o.status !== 'rejected' && dayKey(o.created_at, tz) === day).length;
   const sales = t.deals.filter((d) => d.user_id === userId && d.status === 'won' && d.won_at && dayKey(d.won_at, tz) === day).length;
 
@@ -108,8 +109,8 @@ export function scoreDay(t: Data, ix: ReturnType<typeof index>, settings: Settin
   if (g.smart_followups) {
     for (const r of t.reminders) {
       const lead = ix.leads.get(r.lead_code);
-      if (!lead || lead.archived) continue;
-      if (lead.assigned_to !== userId && r.user_id !== userId) continue;
+      if (!lead || lead.archived || lead.source === 'revendeur') continue;
+      if (lead.assigned_to !== userId && r.user_id !== userId && lead.assigned_to !== '') continue; // hers, or nobody's yet
       if (r.status === 'cancelled' || !r.due_at || Date.parse(r.due_at) >= end || Date.parse(r.created_at) >= end) continue;
       const closedAt = r.status === 'done' ? Date.parse(r.updated_at) : Infinity;
       if (closedAt < start) continue; // already handled before this day
@@ -127,11 +128,19 @@ export function scoreDay(t: Data, ix: ReturnType<typeof index>, settings: Settin
   const nlLeft: string[] = [];
   if (g.smart_new_leads) {
     for (const l of t.leads) {
-      if (l.assigned_to !== userId || l.archived || l.source === 'revendeur') continue;
+      if ((l.assigned_to !== userId && l.assigned_to !== '') || l.archived || l.source === 'revendeur') continue;
       const created = Date.parse(l.created_at);
       if (!(created < Math.min(end, workEnd))) continue; // arrived after the work day: tomorrow's job
       const f = ix.firstCall.get(l.code);
-      if (f && f.at < start) continue; // called before this day
+      if (f && f.at < start) {
+        // called before, still in New / To call with no call-back planned: still to call today (live day only,
+        // the stage of past days is not known)
+        if (!live || !OPEN_STAGES.includes(l.stage) || fuDone.has(l.code) || fuLeft.has(l.code)) continue;
+        if (calledToday.has(l.code)) nlDone.push(l.code);
+        else nlLeft.push(l.code);
+        lateSet.add(l.code);
+        continue;
+      }
       if (f && f.at < end) {
         if (f.user_id === userId) nlDone.push(l.code);
         if (created < start) lateSet.add(l.code);
@@ -191,9 +200,9 @@ function todoLead(ix: ReturnType<typeof index>, code: string, lateSet?: Set<stri
 }
 
 /** Players: active agents, plus active admins who have leads assigned or made calls (small teams). */
+/** Goals and points are for the agents only; admins (the owners) are not scored. */
 function players(t: Data): { id: string; name: string }[] {
-  const busy = new Set([...t.leads.map((l) => l.assigned_to), ...t.call_logs.map((c) => c.user_id)]);
-  return t.users.filter((u) => u.active && (u.role === 'agent' || busy.has(u.id))).map((u) => ({ id: u.id, name: u.name }));
+  return t.users.filter((u) => u.active && u.role === 'agent').map((u) => ({ id: u.id, name: u.name }));
 }
 
 function streak(t: Data, ix: ReturnType<typeof index>, settings: Settings, userId: string, today: string, todayMet: boolean): number {

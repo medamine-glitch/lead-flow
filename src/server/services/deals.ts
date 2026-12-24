@@ -40,6 +40,7 @@ export async function createDeal(
   const patch: Partial<Lead> = { deal_value: input.amount, updated_at: nowIso };
   if (input.status === 'won') {
     patch.stage = 'won';
+    if (!lead.assigned_to && user.role !== 'admin') patch.assigned_to = user.id; // her sale: stays in her Won column
     patch.next_followup_at = '';
     patch.lost_reason = '';
     if (lead.stage !== 'won') {

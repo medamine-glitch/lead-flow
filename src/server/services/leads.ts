@@ -16,8 +16,10 @@ export function toCard(l: Lead): LeadCard {
 }
 
 /** Agents see leads assigned to them plus unassigned ones (or everything when agents_see_all); admins see everything. */
-export function canAccess(user: Pick<SessionUser, 'id' | 'role'>, lead: Pick<Lead, 'assigned_to'> & { source?: string }, seeAll = false): boolean {
+export function canAccess(user: Pick<SessionUser, 'id' | 'role'>, lead: Pick<Lead, 'assigned_to'> & { source?: string; stage?: string }, seeAll = false): boolean {
   if (isResellerLead(lead)) return user.role === 'admin'; // revendeurs / poseurs: the admin's own prospection only
+  // clients already won: an agent sees only the ones she handles (her sales, her revenue), never the old clients
+  if (lead.stage === 'won' && user.role !== 'admin') return lead.assigned_to === user.id;
   return user.role === 'admin' || seeAll || lead.assigned_to === user.id || lead.assigned_to === '';
 }
 
@@ -25,7 +27,7 @@ export function canAccess(user: Pick<SessionUser, 'id' | 'role'>, lead: Pick<Lea
 export const isResellerLead = (lead: { source?: string }) => lead.source === 'revendeur';
 
 /** canAccess with the org's agents_see_all setting applied. */
-export async function accessFilter(ctx: AppCtx, user: Pick<SessionUser, 'id' | 'role'>): Promise<(lead: Pick<Lead, 'assigned_to'> & { source?: string }) => boolean> {
+export async function accessFilter(ctx: AppCtx, user: Pick<SessionUser, 'id' | 'role'>): Promise<(lead: Pick<Lead, 'assigned_to'> & { source?: string; stage?: string }) => boolean> {
   const seeAll = user.role === 'admin' || (await loadSettings(ctx)).agents_see_all;
   return (lead) => canAccess(user, lead, seeAll);
 }

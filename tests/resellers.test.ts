@@ -55,6 +55,16 @@ describe('resellers', () => {
     expect((await app.request(`/api/leads/${r.lead_code}`, authed(admin), env)).status).toBe(200);
   });
 
+  it('agents see only the won clients they handle', async () => {
+    const { canAccess } = await import('../src/server/services/leads');
+    const agent = { id: 'u_aya', role: 'agent' as const };
+    expect(canAccess(agent, { assigned_to: '', stage: 'won' }, true)).toBe(false); // old client
+    expect(canAccess(agent, { assigned_to: 'u_other', stage: 'won' }, true)).toBe(false);
+    expect(canAccess(agent, { assigned_to: 'u_aya', stage: 'won' })).toBe(true);
+    expect(canAccess(agent, { assigned_to: '', stage: 'to_call' })).toBe(true);
+    expect(canAccess({ id: 'u_admin', role: 'admin' }, { assigned_to: '', stage: 'won' })).toBe(true);
+  });
+
   it('agents cannot open the resellers admin', async () => {
     const { app, env } = await setup();
     const agent = await login(app, env, 'sara@demo.local', 'agent1234');

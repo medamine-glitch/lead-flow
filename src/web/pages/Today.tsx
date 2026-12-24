@@ -64,7 +64,7 @@ export default function Today() {
         )}
       </header>
 
-      <MyGoals />
+      {!boot.isAdmin && <MyGoals />}
 
       {data && (
         <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
