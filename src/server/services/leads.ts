@@ -16,12 +16,16 @@ export function toCard(l: Lead): LeadCard {
 }
 
 /** Agents see leads assigned to them plus unassigned ones (or everything when agents_see_all); admins see everything. */
-export function canAccess(user: Pick<SessionUser, 'id' | 'role'>, lead: Pick<Lead, 'assigned_to'>, seeAll = false): boolean {
+export function canAccess(user: Pick<SessionUser, 'id' | 'role'>, lead: Pick<Lead, 'assigned_to'> & { source?: string }, seeAll = false): boolean {
+  if (isResellerLead(lead)) return user.role === 'admin'; // revendeurs / poseurs: the admin's own prospection only
   return user.role === 'admin' || seeAll || lead.assigned_to === user.id || lead.assigned_to === '';
 }
 
+/** Revendeur / poseur contacts (SIB…) live only in the Revendeurs page, never in the agents' Board, List or Today. */
+export const isResellerLead = (lead: { source?: string }) => lead.source === 'revendeur';
+
 /** canAccess with the org's agents_see_all setting applied. */
-export async function accessFilter(ctx: AppCtx, user: Pick<SessionUser, 'id' | 'role'>): Promise<(lead: Pick<Lead, 'assigned_to'>) => boolean> {
+export async function accessFilter(ctx: AppCtx, user: Pick<SessionUser, 'id' | 'role'>): Promise<(lead: Pick<Lead, 'assigned_to'> & { source?: string }) => boolean> {
   const seeAll = user.role === 'admin' || (await loadSettings(ctx)).agents_see_all;
   return (lead) => canAccess(user, lead, seeAll);
 }
@@ -35,7 +39,7 @@ export async function getLeadForUser(ctx: AppCtx, user: SessionUser, code: strin
 
 export async function listLeadCards(ctx: AppCtx, user: SessionUser, opts: { archived?: boolean } = {}): Promise<LeadCard[]> {
   const [leads, can] = await Promise.all([ctx.store.list('leads'), accessFilter(ctx, user)]);
-  return leads.filter((l) => (opts.archived ? true : !l.archived) && can(l)).map(toCard);
+  return leads.filter((l) => (opts.archived ? true : !l.archived) && can(l) && !isResellerLead(l)).map(toCard);
 }
 
 async function uniqueLeadCode(ctx: AppCtx): Promise<string> {

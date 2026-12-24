@@ -43,6 +43,18 @@ describe('resellers', () => {
     expect(list.totals.count).toBe(1);
   });
 
+  it('revendeur contacts stay out of the Board, List and Today, and agents cannot open them', async () => {
+    const { app, env, admin } = await setup();
+    const r = await createReseller(app, env, admin, { name: 'SIB contact', phone: '0661000999' });
+    const agent = await login(app, env, 'sara@demo.local', 'agent1234');
+    for (const who of [admin, agent]) {
+      const list = await json<{ leads: { code: string }[] }>(await app.request('/api/leads', authed(who), env));
+      expect(list.leads.some((l) => l.code === r.lead_code)).toBe(false);
+    }
+    expect((await app.request(`/api/leads/${r.lead_code}`, authed(agent), env)).status).toBe(403);
+    expect((await app.request(`/api/leads/${r.lead_code}`, authed(admin), env)).status).toBe(200);
+  });
+
   it('agents cannot open the resellers admin', async () => {
     const { app, env } = await setup();
     const agent = await login(app, env, 'sara@demo.local', 'agent1234');

@@ -5,7 +5,7 @@ import { loadSettings, type AppCtx } from '../context';
 import type { SessionUser } from '../env';
 import { forbidden, notFound } from '../lib/http';
 import { Batch } from '../store/Store';
-import { accessFilter, canAccess, getLeadForUser, toCard } from './leads';
+import { accessFilter, canAccess, getLeadForUser, isResellerLead, toCard } from './leads';
 
 export interface TodayRow {
   lead: LeadCard;
@@ -27,7 +27,7 @@ export async function today(ctx: AppCtx, user: SessionUser, opts: { mine?: boole
   const now = ctx.now();
   const { leads, reminders } = await ctx.store.listMany(['leads', 'reminders'] as const);
   const mine = opts.mine || (user.role !== 'admin' && !settings.agents_see_all);
-  const visible = (l: Lead) => !l.archived && (mine ? l.assigned_to === user.id || (user.role !== 'admin' && l.assigned_to === '') : canAccess(user, l, settings.agents_see_all));
+  const visible = (l: Lead) => !l.archived && !isResellerLead(l) && (mine ? l.assigned_to === user.id || (user.role !== 'admin' && l.assigned_to === '') : canAccess(user, l, settings.agents_see_all));
   const byCode = new Map(leads.map((l) => [l.code, l]));
   const out: TodayData = { overdue: [], due_now: [], later_today: [], uncalled: [], awaiting: [], counts: { overdue: 0, due_now: 0, later_today: 0, uncalled: 0, awaiting: 0 } };
   const inReminder = new Set<string>();

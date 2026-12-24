@@ -119,7 +119,7 @@ export function scoreDay(t: Data, ix: ReturnType<typeof index>, settings: Settin
   const nlLeft: string[] = [];
   if (g.smart_new_leads) {
     for (const l of t.leads) {
-      if (l.assigned_to !== userId || l.archived) continue;
+      if (l.assigned_to !== userId || l.archived || l.source === 'revendeur') continue;
       const created = Date.parse(l.created_at);
       if (!(created < Math.min(end, workEnd))) continue; // arrived after the work day: tomorrow's job
       const f = ix.firstCall.get(l.code);
