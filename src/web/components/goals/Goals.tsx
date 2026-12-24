@@ -18,11 +18,13 @@ export interface Goal {
   done: number;
   met: boolean;
   smart: boolean;
+  late?: number;
 }
 interface TodoLead {
   code: string;
   name: string;
   phone: string;
+  late?: boolean;
 }
 export interface PersonScore {
   user_id: string;
@@ -84,6 +86,11 @@ function GoalRow({ g }: { g: Goal }) {
           {num(g.done)} <span className="font-normal text-muted-foreground">/ {num(g.target)}</span>
         </span>
       </div>
+      {g.key === 'calls' && g.smart && !!g.late && (
+        <p className="text-xs text-muted-foreground">
+          = <span className="font-medium text-destructive">{num(g.late)} en retard</span> (jours précédents) + {num(g.target - g.late)} aujourd’hui
+        </p>
+      )}
       <div className="h-2 overflow-hidden rounded-full bg-muted">
         <div className={cn('h-full rounded-full transition-all duration-700', g.met ? 'bg-green-600' : 'bg-primary')} style={{ width: `${pctDone}%` }} />
       </div>
@@ -99,7 +106,7 @@ export function GoalsCard({ p, title, celebrate, compact }: { p: PersonScore; ti
   const openLead = useOpenLead();
   const [showTodo, setShowTodo] = useState(!compact);
   const metCount = p.goals.filter((g) => g.met).length;
-  const todo = [...p.todo.followups.map((l) => ({ ...l, kind: 'Relance' })), ...p.todo.new_leads.map((l) => ({ ...l, kind: 'Nouveau' }))];
+  const todo = [...p.todo.followups.map((l) => ({ ...l, kind: 'Relance' })), ...p.todo.new_leads.map((l) => ({ ...l, kind: 'Nouveau' }))].sort((a, b) => Number(!!b.late) - Number(!!a.late));
 
   useEffect(() => {
     if (!celebrate || !p.all_met) return;
@@ -146,6 +153,7 @@ export function GoalsCard({ p, title, celebrate, compact }: { p: PersonScore; ti
                   <li key={`${l.kind}-${l.code}`}>
                     <button onClick={() => openLead(l.code)} className="flex w-full items-center gap-2 px-3 py-2 text-start text-sm hover:bg-muted/60">
                       <span className={cn('rounded-full px-1.5 py-0.5 text-[10px] font-medium', l.kind === 'Relance' ? 'bg-violet-500/15 text-violet-600' : 'bg-sky-500/15 text-sky-600')}>{l.kind}</span>
+                      {l.late && <span className="rounded-full bg-destructive/10 px-1.5 py-0.5 text-[10px] font-medium text-destructive">En retard</span>}
                       <span className="min-w-0 flex-1 truncate">{l.name || formatPhone(l.phone) || l.code}</span>
                       {l.name && <span className="text-xs text-muted-foreground">{formatPhone(l.phone)}</span>}
                     </button>

@@ -50,7 +50,8 @@ describe('daily goals and points', () => {
     const p = r.people[0];
     const by = Object.fromEntries(p.goals.map((g) => [g.key, g]));
     // one automatic calls goal: 2 follow-ups + 2 new leads to call that day, 2 of them handled
-    expect(by.calls).toMatchObject({ target: 4, done: 2, met: false, smart: true });
+    expect(by.calls).toMatchObject({ target: 4, done: 2, met: false, smart: true, late: 3 }); // FUP002 due on the 14th, NEW001/NEW002 from the 15th
+    expect(p.todo.followups[0]).toMatchObject({ code: 'FUP002', late: true });
     expect(by.reached).toMatchObject({ target: 1, done: 1, met: true });
     expect(by.followups).toBeUndefined();
     expect(by.new_leads).toBeUndefined();

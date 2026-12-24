@@ -30,11 +30,15 @@ export interface Goal {
   done: number;
   met: boolean;
   smart: boolean;
+  /** calls goal: how many of the target were left over from previous days */
+  late?: number;
 }
 export interface TodoLead {
   code: string;
   name: string;
   phone: string;
+  /** left over from a previous day */
+  late?: boolean;
 }
 export interface DayScore {
   user_id: string;
@@ -100,6 +104,7 @@ export function scoreDay(t: Data, ix: ReturnType<typeof index>, settings: Settin
   const fuDone = new Set<string>();
   const fuLeft = new Set<string>();
   const fuDoneByMe = new Set<string>();
+  const lateSet = new Set<string>(); // should have been called before this day
   if (g.smart_followups) {
     for (const r of t.reminders) {
       const lead = ix.leads.get(r.lead_code);
@@ -108,6 +113,7 @@ export function scoreDay(t: Data, ix: ReturnType<typeof index>, settings: Settin
       if (r.status === 'cancelled' || !r.due_at || Date.parse(r.due_at) >= end || Date.parse(r.created_at) >= end) continue;
       const closedAt = r.status === 'done' ? Date.parse(r.updated_at) : Infinity;
       if (closedAt < start) continue; // already handled before this day
+      if (Date.parse(r.due_at) < start) lateSet.add(r.lead_code);
       if (closedAt < end) {
         fuDone.add(r.lead_code);
         if (calledToday.has(r.lead_code)) fuDoneByMe.add(r.lead_code);
@@ -128,10 +134,12 @@ export function scoreDay(t: Data, ix: ReturnType<typeof index>, settings: Settin
       if (f && f.at < start) continue; // called before this day
       if (f && f.at < end) {
         if (f.user_id === userId) nlDone.push(l.code);
+        if (created < start) lateSet.add(l.code);
         continue;
       }
       // still uncalled at the end of that day: called later (past day), or never called and still open
       if (f || OPEN_STAGES.includes(l.stage)) nlLeft.push(l.code);
+      if (created < start && nlLeft.at(-1) === l.code) lateSet.add(l.code);
     }
   }
 
@@ -144,7 +152,8 @@ export function scoreDay(t: Data, ix: ReturnType<typeof index>, settings: Settin
   if (g.smart_followups || g.smart_new_leads) {
     const todo = new Set([...fuDone, ...fuLeft, ...nlDone, ...nlLeft]);
     const done = [...todo].filter(handled).length;
-    if (todo.size > 0) goals.push({ key: 'calls', target: todo.size, done, met: done >= todo.size, smart: true });
+    const late = [...todo].filter((c) => lateSet.has(c)).length;
+    if (todo.size > 0) goals.push({ key: 'calls', target: todo.size, done, met: done >= todo.size, smart: true, late });
   } else fixed('calls', g.calls, calls.length);
   fixed('reached', g.reached, reached);
   fixed('orders', g.orders, orders);
@@ -170,15 +179,15 @@ export function scoreDay(t: Data, ix: ReturnType<typeof index>, settings: Settin
     points: Object.values(breakdown).reduce((a, b) => a + b, 0),
     breakdown,
     todo: {
-      followups: [...fuLeft].filter((c) => !handled(c)).map((c) => todoLead(ix, c)),
-      new_leads: nlLeft.filter((c) => !handled(c) && !fuLeft.has(c)).map((c) => todoLead(ix, c)),
+      followups: [...fuLeft].filter((c) => !handled(c)).map((c) => todoLead(ix, c, lateSet)).sort((a, b) => Number(!!b.late) - Number(!!a.late)),
+      new_leads: nlLeft.filter((c) => !handled(c) && !fuLeft.has(c)).map((c) => todoLead(ix, c, lateSet)).sort((a, b) => Number(!!b.late) - Number(!!a.late)),
     },
   };
 }
 
-function todoLead(ix: ReturnType<typeof index>, code: string): TodoLead {
+function todoLead(ix: ReturnType<typeof index>, code: string, lateSet?: Set<string>): TodoLead {
   const l = ix.leads.get(code);
-  return { code, name: l?.full_name ?? '', phone: l?.phone_e164 ?? '' };
+  return { code, name: l?.full_name ?? '', phone: l?.phone_e164 ?? '', late: lateSet?.has(code) || undefined };
 }
 
 /** Players: active agents, plus active admins who have leads assigned or made calls (small teams). */
