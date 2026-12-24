@@ -143,13 +143,24 @@ export const TABS = {
       id: 's', lead_code: 's', status: 's', order_status: 's', date: 's', full_name: 's', phone: 's', city: 's',
       address: 's', colors: 'j', tiles: 'n', plinthes: 'n', angles: 'n', mafloor: 'n', delivery: 'n', prix_final: 'n',
       avance: 'n', tva: 'n', pose: 'b', pose_price: 'n', pose_cost: 'n', pay_mode: 's', ref: 's', note: 's', created_by: 's', created_at: 'd', reviewed_by: 's',
-      reviewed_at: 'd', review_note: 's', updated_at: 'd',
+      reviewed_at: 'd', review_note: 's', updated_at: 'd', reseller_id: 's',
     },
   },
   push_subs: {
     key: 'id',
     appendOnly: false,
     cols: { id: 's', user_id: 's', endpoint: 's', p256dh: 's', auth: 's', active: 'b', created_at: 'd' },
+  },
+  /** Resellers (revendeurs): company data, their own prices and their own portal login (separate from staff users). */
+  resellers: {
+    key: 'id',
+    appendOnly: false,
+    cols: {
+      id: 's', name: 's', company: 's', phone_e164: 's', phone_raw: 's', email: 's', city: 's', address: 's', ice: 's',
+      lead_code: 's', status: 's', price_tile: 'n', price_plinthe: 'n', price_angle: 'n', delivery_included: 'b', note: 's',
+      portal: 'b', password_hash: 's', session_version: 'n', last_login_at: 'd', alerted_at: 'd', extra: 'j',
+      created_at: 'd', updated_at: 'd',
+    },
   },
 } as const satisfies Record<string, { key: string; appendOnly: boolean; cols: Record<string, ColType> }>;
 

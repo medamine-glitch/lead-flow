@@ -47,7 +47,7 @@ export function FilterBar({ leads, right }: { leads: LeadCard[]; right?: React.R
           <option value="">{t('lead.source')}: {t('common.all')}</option>
           <option value="whatsapp">{t('source.whatsapp')}</option>
           <option value="form">{t('source.form')}</option>
-          <option value="manual">{t('source.manual')}</option>
+          <option value="revendeur">{t('source.revendeur')}</option>
         </Select>
         <Select value={filters.campaign} onChange={(e) => set({ campaign: e.target.value })} aria-label={t('lead.campaign')}>
           <option value="">{t('lead.campaign')}: {t('common.all')}</option>

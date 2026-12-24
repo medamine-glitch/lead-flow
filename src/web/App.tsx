@@ -1,12 +1,14 @@
 import { lazy, Suspense, useEffect } from 'react';
 import { Navigate, Route, Routes, useNavigate } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AppShell } from '@/components/AppShell';
 import { Skeleton } from '@/components/ui/misc';
 import { useBootQuery } from '@/hooks/useBoot';
 import { configureFormat } from '@/lib/format';
 import { useI18n } from '@/lib/i18n';
 import Login from '@/pages/Login';
+import { api } from '@/lib/api';
+import type { PortalMe } from '@/pages/Portal';
 
 const Board = lazy(() => import('@/pages/Board'));
 const ListView = lazy(() => import('@/pages/ListView'));
@@ -20,6 +22,9 @@ const Team = lazy(() => import('@/pages/Team'));
 const AgentStats = lazy(() => import('@/pages/AgentStats'));
 const ActivityPage = lazy(() => import('@/pages/Activity'));
 const SettingsPage = lazy(() => import('@/pages/Settings'));
+const Resellers = lazy(() => import('@/pages/Resellers'));
+const ResellerDetail = lazy(() => import('@/pages/ResellerDetail'));
+const Portal = lazy(() => import('@/pages/Portal'));
 
 function PageFallback() {
   return (
@@ -39,6 +44,8 @@ function Protected({ admin, children }: { admin?: boolean; children: React.React
 
 export default function App() {
   const { data, isLoading, isError } = useBootQuery();
+  // not a team member: maybe a reseller logged in to their portal
+  const portal = useQuery({ queryKey: ['portal'], queryFn: () => api<PortalMe>('/portal/me'), enabled: isError, retry: false, staleTime: 5 * 60_000 });
   const { locale } = useI18n();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -56,11 +63,21 @@ export default function App() {
     return () => window.removeEventListener('lf:unauthorized', onUnauth);
   }, [navigate, qc]);
 
-  if (isLoading) {
+  if (isLoading || (isError && portal.isLoading)) {
     return (
       <div className="flex min-h-dvh items-center justify-center">
         <img src="/icons/icon.svg" alt="" className="size-12 animate-pulse rounded-2xl" />
       </div>
+    );
+  }
+
+  if (isError && portal.data) {
+    return (
+      <Suspense fallback={<PageFallback />}>
+        <Routes>
+          <Route path="*" element={<Portal me={portal.data} />} />
+        </Routes>
+      </Suspense>
     );
   }
 
@@ -91,6 +108,8 @@ export default function App() {
         <Route path="/team" element={<Protected admin><Team /></Protected>} />
         <Route path="/team/:id" element={<Protected admin><AgentStats /></Protected>} />
         <Route path="/activity" element={<Protected admin><ActivityPage /></Protected>} />
+        <Route path="/resellers" element={<Protected admin><Resellers /></Protected>} />
+        <Route path="/resellers/:id" element={<Protected admin><ResellerDetail /></Protected>} />
         <Route path="/settings" element={<Protected admin><SettingsPage /></Protected>} />
         <Route path="*" element={<Navigate to={home} replace />} />
       </Route>

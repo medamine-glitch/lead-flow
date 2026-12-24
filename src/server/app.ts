@@ -14,6 +14,7 @@ import { leadRoutes } from './routes/leads';
 import { orderRoutes } from './routes/orders';
 import { internalRoutes, notificationRoutes, pushRoutes, reminderRoutes, statsAdminRoutes, todayRoutes } from './routes/reminders';
 import { publicRoutes } from './routes/public';
+import { portalRoutes, resellerRoutes } from './routes/resellers';
 import { chatRoutes, webhookRoutes } from './routes/whatsapp';
 import { getStore } from './store';
 
@@ -46,6 +47,8 @@ export function createApp() {
   app.route('/public', publicRoutes);
   app.route('/webhooks', webhookRoutes);
   app.route('/internal', internalRoutes);
+  // reseller portal: its own session check (requireReseller), never the staff one
+  app.route('/portal', portalRoutes);
 
   // Session-protected routers (each gets requireAuth on its own prefix so public routes stay public).
   const secured: [string, Hono<HonoEnv>][] = [
@@ -65,6 +68,7 @@ export function createApp() {
     ['/dashboard', dashboardRoutes],
     ['/team', teamRoutes],
     ['/goals', goalRoutes],
+    ['/resellers', resellerRoutes],
     ['/settings', settingsRoutes],
     ['/account', accountRoutes],
   ];

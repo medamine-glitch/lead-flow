@@ -19,7 +19,7 @@ export type Activity = RowOf<'activity_log'>;
 export type PushSub = RowOf<'push_subs'>;
 
 export type Role = 'admin' | 'agent';
-export type LeadSource = 'whatsapp' | 'form' | 'manual';
+export type LeadSource = 'whatsapp' | 'form' | 'manual' | 'revendeur';
 export type Attribution = 'code' | 'phone' | 'guessed' | 'ctwa' | 'form' | 'manual' | 'none';
 
 export interface PublicUser {
@@ -175,6 +175,8 @@ export interface Settings {
   public_api_key_version: number;
   rr_cursor: number;
   goals: GoalSettings;
+  /** Alert admins when an active reseller has not ordered for this many days (0 = off). */
+  reseller_alert_days: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -209,6 +211,7 @@ export const DEFAULT_SETTINGS: Settings = {
   public_api_key_version: 1,
   rr_cursor: 0,
   goals: DEFAULT_GOALS,
+  reseller_alert_days: 30,
 };
 
 /** Lead summary sent to the board (subset of columns, keeps payload small). */

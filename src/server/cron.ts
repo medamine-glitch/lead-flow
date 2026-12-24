@@ -27,6 +27,7 @@ export interface CronReport {
   stats?: number;
   adSpend?: number;
   sync?: string;
+  resellerAlerts?: number;
   errors: string[];
 }
 
@@ -87,6 +88,11 @@ export async function runCron(ctx: AppCtx, tasks: CronTask[]): Promise<CronRepor
       const { normalizeManualSource } = await import('./services/leads');
       const moved = await normalizeManualSource(ctx); // typed-in leads are WhatsApp leads
       report.stats = await refreshDailyStats(ctx, moved ? { all: true } : {});
+    });
+    await step('resellers', async () => {
+      if (isQuietTime(ctx.now(), await loadSettings(ctx))) return;
+      const { resellerAlerts } = await import('./services/resellers');
+      report.resellerAlerts = await resellerAlerts(ctx);
     });
   }
   return report;

@@ -8,18 +8,21 @@ import { b64urlDecode, b64urlEncode, hmacSha256, timingSafeEqual } from './crypt
 export const SESSION_COOKIE = 'lf_session';
 export const SESSION_TTL_SECONDS = 60 * 60 * 24 * 14; // 14 days
 
-interface Payload extends SessionUser {
+/** Staff session, or a reseller's portal session (role 'reseller', id = resellers.id). */
+export type AnySession = Omit<SessionUser, 'role'> & { role: SessionUser['role'] | 'reseller' };
+
+interface Payload extends AnySession {
   exp: number;
 }
 
-export async function signSession(user: SessionUser, secret: string, now = Date.now()): Promise<string> {
+export async function signSession(user: AnySession, secret: string, now = Date.now()): Promise<string> {
   const payload: Payload = { ...user, exp: Math.floor(now / 1000) + SESSION_TTL_SECONDS };
   const body = b64urlEncode(new TextEncoder().encode(JSON.stringify(payload)));
   const sig = b64urlEncode(await hmacSha256(secret, body));
   return `${body}.${sig}`;
 }
 
-export async function verifySession(token: string | undefined, secret: string, now = Date.now()): Promise<SessionUser | null> {
+export async function verifySession(token: string | undefined, secret: string, now = Date.now()): Promise<AnySession | null> {
   if (!token) return null;
   const [body, sig] = token.split('.');
   if (!body || !sig) return null;

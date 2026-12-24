@@ -55,7 +55,7 @@ export async function dashboard(ctx: AppCtx, from: string, to: string) {
   const leadSource = new Map(t.leads.map((l) => [l.code, l.source]));
   const paymentsInRange = t.payments.filter((p) => inRange(dayKey(p.paid_at || p.created_at, tz), from, to));
   const dealsWonInRange = t.deals.filter((d) => d.status === 'won' && d.won_at && inRange(dayKey(d.won_at, tz), from, to));
-  const bySource = (['whatsapp', 'form', 'manual'] as const).map((src) => {
+  const bySource = (['whatsapp', 'form', 'manual', 'revendeur'] as const).map((src) => {
     const leads = leadsInRange.filter((l) => l.source === src).length;
     const wonN = dealsWonInRange.filter((d) => leadSource.get(d.lead_code) === src).length;
     const revenue = paymentsInRange.filter((p) => leadSource.get(p.lead_code) === src).reduce((a, p) => a + p.amount, 0);

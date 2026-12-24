@@ -25,7 +25,7 @@ export default function Login() {
     setError('');
     try {
       await api('/auth/login', { body: v });
-      await qc.invalidateQueries({ queryKey: ['me'] });
+      await Promise.all([qc.invalidateQueries({ queryKey: ['me'] }), qc.invalidateQueries({ queryKey: ['portal'] })]);
       navigate('/', { replace: true });
     } catch (e) {
       setError(e instanceof ApiError ? e.message : t('common.error'));

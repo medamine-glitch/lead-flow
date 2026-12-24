@@ -27,6 +27,12 @@ export function Maquette({ tilesPerM2 = 6.25, onUse }: { tilesPerM2?: number; on
   const [rect, setRect] = useState(false);
   const [rectColor, setRectColor] = useState<TileColor>('BLEU');
   const [margin, setMargin] = useState('2');
+  const [perSide, setPerSide] = useState(false);
+  const [sides, setSides] = useState({ top: '2', bottom: '2', left: '2', right: '2' });
+  const [style, setStyle] = useState<'plein' | 'contour'>('plein');
+  const [thick, setThick] = useState('2');
+  const [inner, setInner] = useState<TileColor | ''>('');
+  const [open, setOpen] = useState<'' | 'top' | 'bottom' | 'left' | 'right'>('');
   const [brush, setBrush] = useState<TileColor | 'erase' | null>(null);
   const [painted, setPainted] = useState<Record<string, TileColor>>({});
   const painting = useRef(false);
@@ -35,12 +41,30 @@ export function Maquette({ tilesPerM2 = 6.25, onUse }: { tilesPerM2?: number; on
   const rows = Math.min(g.rows, MAX_SIDE);
   const cols = Math.min(g.cols, MAX_SIDE);
   const tooBig = g.rows > MAX_SIDE || g.cols > MAX_SIDE;
-  const m = Math.max(0, Math.floor(n(margin)));
+  const int = (v: string) => Math.max(0, Math.floor(n(v)));
+  const m = int(margin);
+  // distance from each wall, in tiles (top/bottom = rows, left/right = columns)
+  const mt = perSide ? int(sides.top) : m;
+  const mb = perSide ? int(sides.bottom) : m;
+  const ml = perSide ? int(sides.left) : m;
+  const mr = perSide ? int(sides.right) : m;
+  const t = Math.max(1, int(thick));
+  const rectRows = Math.max(rows - mt - mb, 0);
+  const rectCols = Math.max(cols - ml - mr, 0);
+  const innerColor = inner || base;
+  // border thickness on each side; an "open" side has no border (like a U shape)
+  const tt = open === 'top' ? 0 : t;
+  const tb = open === 'bottom' ? 0 : t;
+  const tl = open === 'left' ? 0 : t;
+  const tr = open === 'right' ? 0 : t;
 
   const colorAt = (r: number, c: number): TileColor => {
     const p = painted[`${r},${c}`];
     if (p) return p;
-    if (rect && r >= m && c >= m && r < rows - m && c < cols - m) return rectColor;
+    if (rect && r >= mt && c >= ml && r < rows - mb && c < cols - mr) {
+      if (style === 'contour' && r >= mt + tt && c >= ml + tl && r < rows - mb - tb && c < cols - mr - tr) return innerColor;
+      return rectColor;
+    }
     return base;
   };
 
@@ -49,8 +73,9 @@ export function Maquette({ tilesPerM2 = 6.25, onUse }: { tilesPerM2?: number; on
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) out[colorAt(r, c)] = (out[colorAt(r, c)] ?? 0) + 1;
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, cols, base, rect, rectColor, m, painted]);
-  const rectTiles = rect ? Math.max(rows - 2 * m, 0) * Math.max(cols - 2 * m, 0) : 0;
+  }, [rows, cols, base, rect, rectColor, mt, mb, ml, mr, style, tt, tb, tl, tr, innerColor, painted]);
+  const rectTiles = rect ? rectRows * rectCols : 0;
+  const innerTiles = rect && style === 'contour' ? Math.max(rectRows - tt - tb, 0) * Math.max(rectCols - tl - tr, 0) : 0;
 
   const paint = (r: number, c: number) => {
     if (!brush) return;
@@ -98,12 +123,85 @@ export function Maquette({ tilesPerM2 = 6.25, onUse }: { tilesPerM2?: number; on
               <ColorSelect id="mq-rc" value={rectColor} onChange={setRectColor} />
             </div>
             <div className="flex flex-col gap-1">
-              <Label htmlFor="mq-m">Distance des murs (dalles)</Label>
-              <Input id="mq-m" inputMode="numeric" value={margin} onChange={(e) => setMargin(e.target.value.replace(/[^\d]/g, ''))} />
-              <span className="text-[11px] text-muted-foreground">
-                = {fmt(m * side)} m · rectangle {Math.max(rows - 2 * m, 0)} × {Math.max(cols - 2 * m, 0)} = {rectTiles} dalles
-              </span>
+              <Label htmlFor="mq-st">Style</Label>
+              <Select id="mq-st" value={style} onChange={(e) => setStyle(e.target.value as 'plein' | 'contour')}>
+                <option value="plein">Plein</option>
+                <option value="contour">Bordure seulement</option>
+              </Select>
             </div>
+            {style === 'contour' && (
+              <>
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="mq-t">Épaisseur bordure (dalles)</Label>
+                  <Input id="mq-t" inputMode="numeric" value={thick} onChange={(e) => setThick(e.target.value.replace(/[^\d]/g, ''))} />
+                  <span className="text-[11px] text-muted-foreground">= {fmt(t * side)} m</span>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="mq-in">Couleur intérieure</Label>
+                  <Select id="mq-in" value={inner} onChange={(e) => setInner(e.target.value as TileColor | '')}>
+                    <option value="">Comme le fond ({base})</option>
+                    {TILE_COLORS.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="mq-open">Côté ouvert (sans bordure)</Label>
+                  <Select id="mq-open" value={open} onChange={(e) => setOpen(e.target.value as typeof open)}>
+                    <option value="">Aucun (cadre fermé)</option>
+                    <option value="top">Haut</option>
+                    <option value="bottom">Bas</option>
+                    <option value="left">Gauche</option>
+                    <option value="right">Droite</option>
+                  </Select>
+                </div>
+              </>
+            )}
+            {!perSide ? (
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="mq-m">Distance des murs (dalles)</Label>
+                <Input id="mq-m" inputMode="numeric" value={margin} onChange={(e) => setMargin(e.target.value.replace(/[^\d]/g, ''))} />
+                <span className="text-[11px] text-muted-foreground">= {fmt(m * side)} m</span>
+              </div>
+            ) : (
+              <div className="col-span-2 grid grid-cols-4 gap-2">
+                {(
+                  [
+                    ['top', 'Haut'],
+                    ['bottom', 'Bas'],
+                    ['left', 'Gauche'],
+                    ['right', 'Droite'],
+                  ] as const
+                ).map(([k, label]) => (
+                  <div key={k} className="flex flex-col gap-1">
+                    <Label htmlFor={`mq-${k}`}>{label}</Label>
+                    <Input id={`mq-${k}`} inputMode="numeric" value={sides[k]} onChange={(e) => setSides((s) => ({ ...s, [k]: e.target.value.replace(/[^\d]/g, '') }))} />
+                  </div>
+                ))}
+              </div>
+            )}
+            <label className="col-span-2 flex items-center gap-2 text-xs">
+              <input
+                type="checkbox"
+                className="size-4"
+                checked={perSide}
+                onChange={(e) => {
+                  if (e.target.checked) setSides({ top: margin, bottom: margin, left: margin, right: margin });
+                  setPerSide(e.target.checked);
+                }}
+              />
+              Distance différente pour chaque mur (dalles)
+            </label>
+            <p className="col-span-2 -mt-1 text-[11px] text-muted-foreground">
+              Rectangle {rectRows} × {rectCols} = {rectTiles} dalles
+              {style === 'contour' && rectTiles > 0 && (
+                <>
+                  {' '}· bordure {rectTiles - innerTiles} dalles {rectColor} · intérieur {innerTiles} dalles {innerColor}
+                </>
+              )}
+            </p>
           </>
         )}
       </div>

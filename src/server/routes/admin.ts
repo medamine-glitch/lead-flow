@@ -99,6 +99,7 @@ const settingsPatchSchema = z
       smart_new_leads: z.boolean(),
       points: z.object({ call: z.number().int().min(0).max(1000), reached: z.number().int().min(0).max(1000), followup: z.number().int().min(0).max(1000), new_lead: z.number().int().min(0).max(1000), order: z.number().int().min(0).max(1000), sale: z.number().int().min(0).max(1000), day_bonus: z.number().int().min(0).max(1000) }),
     }),
+    reseller_alert_days: z.number().int().min(0).max(365),
   })
   .partial();
 

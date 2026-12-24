@@ -1,0 +1,144 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createApp } from '../src/server/app';
+import { resetMemoryLimits } from '../src/server/lib/ratelimit';
+import { getStore, resetMemoryStore } from '../src/server/store';
+import { Batch } from '../src/server/store/Store';
+import { guessMapping, parseCsv } from '../src/shared/importTable';
+import { resellerQuote } from '../src/server/services/resellers';
+import { authed, login, testEnv } from './helpers';
+
+type App = ReturnType<typeof createApp>;
+const json = async <T>(r: Response) => (await r.json()) as T;
+
+async function setup() {
+  const app = createApp();
+  const env = testEnv();
+  const admin = await login(app, env, 'admin@demo.local', 'admin1234');
+  return { app, env, admin };
+}
+
+async function createReseller(app: App, env: ReturnType<typeof testEnv>, admin: string, body: Record<string, unknown>) {
+  const res = await app.request('/api/resellers', authed(admin, { method: 'POST', body: JSON.stringify(body) }), env);
+  expect(res.status).toBe(201);
+  return (await json<{ reseller: { id: string; lead_code: string } }>(res)).reseller;
+}
+
+describe('resellers', () => {
+  beforeEach(() => {
+    resetMemoryStore();
+    resetMemoryLimits();
+  });
+
+  it('creates a reseller linked to a CRM client with source "revendeur"', async () => {
+    const { app, env, admin } = await setup();
+    const r = await createReseller(app, env, admin, { name: 'Karim', company: 'Sol Pro', phone: '0661000111', city: 'Rabat', price_tile: 22 });
+    expect(r.lead_code).toBeTruthy();
+    const lead = await json<{ lead: { source: string; phone_e164: string } }>(await app.request(`/api/leads/${r.lead_code}`, authed(admin), env));
+    expect(lead.lead.source).toBe('revendeur');
+    expect(lead.lead.phone_e164).toBe('+212661000111');
+    // same phone again: refused (no duplicates)
+    const dup = await app.request('/api/resellers', authed(admin, { method: 'POST', body: JSON.stringify({ name: 'X', phone: '+212 661 000 111' }) }), env);
+    expect(dup.status).toBe(409);
+    const list = await json<{ resellers: { id: string }[]; totals: { count: number } }>(await app.request('/api/resellers', authed(admin), env));
+    expect(list.totals.count).toBe(1);
+  });
+
+  it('agents cannot open the resellers admin', async () => {
+    const { app, env } = await setup();
+    const agent = await login(app, env, 'sara@demo.local', 'agent1234');
+    expect((await app.request('/api/resellers', authed(agent), env)).status).toBe(403);
+  });
+
+  it('imports by phone: creates new ones, updates existing ones, skips bad rows', async () => {
+    const { app, env, admin } = await setup();
+    await createReseller(app, env, admin, { name: 'Karim', phone: '0661000111' });
+    const rows = [
+      { name: 'Karim', phone: '06 61 00 01 11', city: 'Rabat', price_tile: '21,5', extra: { Région: 'Nord' } },
+      { name: 'Nadia', company: 'Déco Sol', phone: '0662000222', status: 'prospect' },
+      { name: 'Sans numéro', phone: '' },
+      { name: 'Mauvais', phone: '12' },
+    ];
+    const res = await json<{ created: number; updated: number; skipped: unknown[] }>(
+      await app.request('/api/resellers/import', authed(admin, { method: 'POST', body: JSON.stringify({ rows }) }), env),
+    );
+    expect(res).toMatchObject({ created: 1, updated: 1 });
+    expect(res.skipped).toHaveLength(2);
+    const list = await json<{ resellers: { name: string; city: string; price_tile: number; status: string; extra: Record<string, string> }[] }>(await app.request('/api/resellers', authed(admin), env));
+    const karim = list.resellers.find((r) => r.name === 'Karim')!;
+    expect(karim).toMatchObject({ city: 'Rabat', price_tile: 21.5, extra: { Région: 'Nord' } });
+    expect(list.resellers.find((r) => r.name === 'Nadia')?.status).toBe('prospect');
+    // importing the same rows again changes nothing
+    const again = await json<{ created: number; updated: number; unchanged: number }>(
+      await app.request('/api/resellers/import', authed(admin, { method: 'POST', body: JSON.stringify({ rows: rows.slice(0, 2) }) }), env),
+    );
+    expect(again).toMatchObject({ created: 0, updated: 0, unchanged: 2 });
+  });
+
+  it('portal: the reseller logs in, orders at their prices, and cannot reach staff data', async () => {
+    const { app, env, admin } = await setup();
+    const r = await createReseller(app, env, admin, { name: 'Karim', company: 'Sol Pro', phone: '0661000111', email: 'karim@solpro.ma', price_tile: 20, price_plinthe: 8 });
+    // no access until the admin turns it on
+    const before = await app.request('/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'karim@solpro.ma', password: 'portal-pass-1' }) }, env);
+    expect(before.status).toBe(401);
+    expect((await app.request(`/api/resellers/${r.id}/portal`, authed(admin, { method: 'POST', body: JSON.stringify({ enabled: true, password: 'portal-pass-1' }) }), env)).status).toBe(200);
+    const cookie = await login(app, env, 'karim@solpro.ma', 'portal-pass-1');
+
+    // staff routes are closed to the reseller session
+    for (const path of ['/api/auth/me', '/api/leads', '/api/orders', '/api/finance', '/api/resellers', '/api/team']) {
+      expect((await app.request(path, authed(cookie), env)).status, path).toBe(401);
+    }
+    // and a staff session cannot use the portal
+    expect((await app.request('/api/portal/me', authed(admin), env)).status).toBe(401);
+
+    const me = await json<{ reseller: { company: string; prices: { tile: number } } }>(await app.request('/api/portal/me', authed(cookie), env));
+    expect(me.reseller).toMatchObject({ company: 'Sol Pro', prices: { tile: 20 } });
+
+    const res = await app.request('/api/portal/orders', authed(cookie, { method: 'POST', body: JSON.stringify({ colors: { NOIR: 100, JAUNE: 50 }, plinthes: 10 }) }), env);
+    expect(res.status).toBe(201);
+    const order = (await json<{ order: { status: string; tiles: number; prix_final: number; reseller_id: string; lead_code: string } }>(res)).order;
+    // 150 tiles × 20 + 10 plinthes × 8 + delivery 5 boxes × 35
+    expect(order).toMatchObject({ status: 'pending', tiles: 150, prix_final: 150 * 20 + 80 + 5 * 35, reseller_id: r.id, lead_code: r.lead_code });
+
+    // the admin sees it in Orders, labelled as a reseller order
+    const orders = await json<{ orders: { id: string; created_by_name: string }[] }>(await app.request('/api/orders', authed(admin), env));
+    expect(orders.orders[0].created_by_name).toBe('Revendeur (portail)');
+    const mine = await json<{ sent: { status: string }[] }>(await app.request('/api/portal/orders', authed(cookie), env));
+    expect(mine.sent).toHaveLength(1);
+
+    // cutting access logs the reseller out
+    await app.request(`/api/resellers/${r.id}/portal`, authed(admin, { method: 'POST', body: JSON.stringify({ enabled: false }) }), env);
+    expect((await app.request('/api/portal/me', authed(cookie), env)).status).toBe(401);
+  });
+
+  it('counts orders of the same phone (from the orders sheet) in revenue and profit', async () => {
+    const { app, env, admin } = await setup();
+    const r = await createReseller(app, env, admin, { name: 'Karim', phone: '0661000111' });
+    const store = await getStore(env);
+    const b = new Batch(store);
+    const at = new Date().toISOString();
+    b.append('deals', { id: 'dl_1', lead_code: r.lead_code, title: 'Commande A1', amount: 3000, status: 'won', won_at: at, created_at: at, items: { tiles: 150, colors: { NOIR: 150 }, plinthes: 0, angles: 0, mafloor: 2200, delivery: 175, price: 3000, advance: 0 } });
+    b.append('deals', { id: 'dl_2', lead_code: r.lead_code, title: 'Commande A2', amount: 1000, status: 'open', created_at: at, items: { tiles: 50, colors: {}, plinthes: 0, angles: 0, mafloor: 800, delivery: 70, price: 1000, advance: 0 } });
+    await b.commit();
+    const d = await json<{ stats: { orders: number; open: number; revenue: number; profit: number; days_since_order: number }; deals: unknown[] }>(await app.request(`/api/resellers/${r.id}`, authed(admin), env));
+    expect(d.stats).toMatchObject({ orders: 1, open: 1, revenue: 3000, profit: 800, days_since_order: 0 });
+    expect(d.deals).toHaveLength(2);
+  });
+
+  it('prices: delivery added per box unless included', () => {
+    const costs = { tiles_per_box: 30, box_price: 35 };
+    expect(resellerQuote({ price_tile: 20, price_plinthe: 0, price_angle: 0, delivery_included: false }, { tiles: 31, plinthes: 0, angles: 0 }, costs).total).toBe(31 * 20 + 70);
+    expect(resellerQuote({ price_tile: 20, price_plinthe: 0, price_angle: 0, delivery_included: true }, { tiles: 31, plinthes: 0, angles: 0 }, costs).total).toBe(620);
+  });
+});
+
+describe('import file reading', () => {
+  it('parses French CSV (;) with quotes and guesses the columns', () => {
+    const t = parseCsv('\uFEFFNom;Société;Téléphone;Ville;Prix dalle\n"Karim; fils";Sol Pro;0661000111;Rabat;"21,5"\n');
+    expect(t).toEqual([
+      ['Nom', 'Société', 'Téléphone', 'Ville', 'Prix dalle'],
+      ['Karim; fils', 'Sol Pro', '0661000111', 'Rabat', '21,5'],
+    ]);
+    expect(guessMapping(t[0])).toEqual(['name', 'company', 'phone', 'city', 'price_tile']);
+  });
+
+});

@@ -26,7 +26,7 @@ export async function listOrders(ctx: AppCtx, user: SessionUser): Promise<(Order
   const names = new Map(users.map((u) => [u.id, u.name]));
   return orders
     .filter((o) => user.role === 'admin' || o.created_by === user.id || (byCode.get(o.lead_code) && can(byCode.get(o.lead_code)!)))
-    .map((o) => ({ ...o, created_by_name: names.get(o.created_by) ?? '' }))
+    .map((o) => ({ ...o, created_by_name: names.get(o.created_by) ?? (o.reseller_id ? 'Revendeur (portail)' : '') }))
     .sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
 }
 

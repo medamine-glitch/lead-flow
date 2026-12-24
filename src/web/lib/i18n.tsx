@@ -4,7 +4,7 @@ export type Locale = 'en' | 'fr' | 'ar';
 
 const en = {
   'nav.board': 'Board', 'nav.list': 'List', 'nav.today': 'Today', 'nav.orders': 'Orders', 'nav.chats': 'Chats', 'nav.stats': 'Stats',
-  'nav.dashboard': 'Dashboard', 'nav.finance': 'Finance', 'nav.campaigns': 'Campaigns', 'nav.activity': 'Activity', 'nav.team': 'Team', 'nav.settings': 'Settings',
+  'nav.dashboard': 'Dashboard', 'nav.finance': 'Finance', 'nav.campaigns': 'Campaigns', 'nav.activity': 'Activity', 'nav.resellers': 'Resellers', 'nav.team': 'Team', 'nav.settings': 'Settings',
   'common.save': 'Save', 'common.cancel': 'Cancel', 'common.add': 'Add', 'common.edit': 'Edit', 'common.search': 'Search leads…',
   'common.loading': 'Loading…', 'common.retry': 'Retry', 'common.close': 'Close', 'common.confirm': 'Confirm', 'common.all': 'All',
   'common.export': 'Export CSV', 'common.filters': 'Filters', 'common.logout': 'Log out', 'common.theme': 'Dark mode',
@@ -21,7 +21,7 @@ const en = {
   'lead.lostReason': 'Lost reason', 'lead.notCalled': 'Not called yet', 'lead.noFollowup': 'No follow-up planned', 'lead.attribution': 'Attribution',
   'lead.tracking': 'Tracking', 'lead.note': 'Note',
   'tabs.timeline': 'Timeline', 'tabs.chat': 'Chat', 'tabs.notes': 'Notes', 'tabs.deal': 'Deal & payments', 'tabs.info': 'Info',
-  'source.whatsapp': 'WhatsApp', 'source.form': 'Form', 'source.manual': 'Manual',
+  'source.whatsapp': 'WhatsApp', 'source.form': 'Form', 'source.manual': 'Manual', 'source.revendeur': 'Reseller',
   'call.title': 'Log a call', 'call.outcome': 'Outcome', 'call.note': 'One-line note (optional)', 'call.next': 'Next follow-up',
   'call.noFollowup': 'No follow-up', 'call.save': 'Save call', 'call.maxAttempts': 'Max attempts reached. Keep trying or mark as Lost?',
   'call.keepTrying': 'Keep trying', 'call.markLost': 'Mark Lost', 'call.confirmLost': 'Mark this lead as Lost?', 'call.createDeal': 'Create the deal',
@@ -51,7 +51,7 @@ type Dict = Partial<Record<Key, string>>;
 
 const fr: Dict = {
   'nav.board': 'Tableau', 'nav.list': 'Liste', 'nav.today': "Aujourd'hui", 'nav.orders': 'Commandes', 'nav.chats': 'Messages', 'nav.stats': 'Stats',
-  'nav.dashboard': 'Tableau de bord', 'nav.finance': 'Finances', 'nav.campaigns': 'Campagnes', 'nav.activity': 'Activité', 'nav.team': 'Équipe', 'nav.settings': 'Paramètres',
+  'nav.dashboard': 'Tableau de bord', 'nav.finance': 'Finances', 'nav.campaigns': 'Campagnes', 'nav.activity': 'Activité', 'nav.resellers': 'Revendeurs', 'nav.team': 'Équipe', 'nav.settings': 'Paramètres',
   'common.save': 'Enregistrer', 'common.cancel': 'Annuler', 'common.add': 'Ajouter', 'common.edit': 'Modifier', 'common.search': 'Rechercher…',
   'common.loading': 'Chargement…', 'common.retry': 'Réessayer', 'common.close': 'Fermer', 'common.confirm': 'Confirmer', 'common.all': 'Tous',
   'common.export': 'Exporter CSV', 'common.filters': 'Filtres', 'common.logout': 'Déconnexion', 'common.theme': 'Mode sombre',
@@ -67,7 +67,7 @@ const fr: Dict = {
   'lead.returned': 'Revenu', 'lead.created': 'Créé', 'lead.lostReason': 'Raison de perte', 'lead.notCalled': 'Pas encore appelé',
   'lead.noFollowup': 'Aucune relance prévue',
   'tabs.timeline': 'Historique', 'tabs.chat': 'Discussion', 'tabs.notes': 'Notes', 'tabs.deal': 'Vente & paiements', 'tabs.info': 'Infos',
-  'source.form': 'Formulaire', 'source.manual': 'Manuel',
+  'source.form': 'Formulaire', 'source.manual': 'Manuel', 'source.revendeur': 'Revendeur',
   'call.title': 'Noter un appel', 'call.outcome': 'Résultat', 'call.note': 'Note rapide (facultatif)', 'call.next': 'Prochaine relance',
   'call.noFollowup': 'Pas de relance', 'call.save': "Enregistrer l'appel", 'call.maxAttempts': 'Nombre max de tentatives atteint. Continuer ou marquer Perdu ?',
   'call.keepTrying': 'Continuer', 'call.markLost': 'Marquer Perdu', 'call.confirmLost': 'Marquer ce lead comme Perdu ?', 'call.createDeal': 'Créer la vente',
@@ -87,7 +87,7 @@ const fr: Dict = {
 
 const ar: Dict = {
   'nav.board': 'اللوحة', 'nav.list': 'القائمة', 'nav.today': 'اليوم', 'nav.chats': 'المحادثات', 'nav.stats': 'الإحصائيات',
-  'nav.dashboard': 'لوحة القيادة', 'nav.finance': 'المالية', 'nav.campaigns': 'الحملات', 'nav.activity': 'النشاط', 'nav.team': 'الفريق', 'nav.settings': 'الإعدادات',
+  'nav.dashboard': 'لوحة القيادة', 'nav.finance': 'المالية', 'nav.campaigns': 'الحملات', 'nav.activity': 'النشاط', 'nav.resellers': 'الموزعون', 'nav.team': 'الفريق', 'nav.settings': 'الإعدادات',
   'common.save': 'حفظ', 'common.cancel': 'إلغاء', 'common.add': 'إضافة', 'common.edit': 'تعديل', 'common.search': 'بحث…',
   'common.loading': 'جار التحميل…', 'common.close': 'إغلاق', 'common.confirm': 'تأكيد', 'common.all': 'الكل', 'common.logout': 'تسجيل الخروج',
   'common.theme': 'الوضع الداكن', 'common.language': 'اللغة', 'common.notifications': 'الإشعارات', 'common.done': 'تم', 'common.snooze': 'تأجيل',

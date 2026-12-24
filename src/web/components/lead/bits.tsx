@@ -1,11 +1,11 @@
-import { FileText, MessageCircle, UserPlus } from 'lucide-react';
+import { FileText, MessageCircle, Store, UserPlus } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { useBoot } from '@/hooks/useBoot';
 import { relative } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 export function SourceIcon({ source, className }: { source: string; className?: string }) {
-  const Icon = source === 'whatsapp' ? MessageCircle : source === 'form' ? FileText : UserPlus;
+  const Icon = source === 'whatsapp' ? MessageCircle : source === 'form' ? FileText : source === 'revendeur' ? Store : UserPlus;
   return <Icon className={cn('size-3.5', source === 'whatsapp' ? 'text-[#25D366]' : 'text-muted-foreground', className)} aria-label={source} />;
 }
 
