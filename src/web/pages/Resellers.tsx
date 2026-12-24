@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BellRing, KeyRound, Plus, RefreshCw, Search, Store, Upload } from 'lucide-react';
+import { BellRing, KeyRound, List, PhoneCall, Plus, RefreshCw, Search, Store, Upload } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Prospection, type CallInfo } from '@/components/resellers/Prospection';
 import { toast } from 'sonner';
 import { formatPhone } from '@shared/phone';
 import { ImportDialog } from '@/components/resellers/ImportDialog';
@@ -29,7 +30,7 @@ export interface ResellerStats {
 }
 
 interface ListData {
-  resellers: (ResellerRow & { stats: ResellerStats })[];
+  resellers: (ResellerRow & { stats: ResellerStats; lead: CallInfo | null })[];
   totals: { count: number; active: number; orders: number; revenue: number; profit: number };
   alert_days: number;
 }
@@ -48,6 +49,8 @@ export default function Resellers() {
   const [category, setCategory] = useState('');
   const [sort, setSort] = useState<'revenue' | 'profit' | 'last' | 'name'>('revenue');
   const [creating, setCreating] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const view = params.get('view') === 'prospection' ? 'prospection' : 'list';
   const [importing, setImporting] = useState(false);
 
   const alertDays = useMutation({
@@ -82,10 +85,25 @@ export default function Resellers() {
       </header>
 
       <SyncBar />
+      <div className="flex w-fit gap-1 rounded-xl bg-muted p-1 text-sm">
+        {([['list', 'Liste & chiffres', List], ['prospection', 'Prospection (appels)', PhoneCall]] as const).map(([k, label, Icon]) => (
+          <button
+            key={k}
+            type="button"
+            onClick={() => setParams(k === 'list' ? {} : { view: k }, { replace: true })}
+            aria-pressed={view === k}
+            className={cn('flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition-colors', view === k ? 'bg-card font-medium shadow-sm' : 'text-muted-foreground hover:text-foreground')}
+          >
+            <Icon className="size-4" /> {label}
+          </button>
+        ))}
+      </div>
       {error && <p className="text-sm text-destructive">{(error as Error).message}</p>}
       {isLoading && <Skeleton className="h-64" />}
 
-      {data && (
+      {data && view === 'prospection' && <Prospection rows={data.resellers} />}
+
+      {data && view === 'list' && (
         <>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <Tile label="Partenaires" value={num(data.totals.count)} sub={`${num(data.totals.active)} actifs`} />

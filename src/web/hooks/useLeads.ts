@@ -41,6 +41,7 @@ export function useUpdateLead() {
       qc.invalidateQueries({ queryKey: ['lead', v.code] });
       qc.invalidateQueries({ queryKey: ['today'] });
       qc.invalidateQueries({ queryKey: ['goals'] });
+      qc.invalidateQueries({ queryKey: ['resellers'] });
     },
   });
 }

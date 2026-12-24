@@ -111,10 +111,18 @@ async function data(ctx: AppCtx) {
 }
 
 export async function listResellers(ctx: AppCtx) {
-  const [{ resellers, deals }, settings] = await Promise.all([data(ctx), loadSettings(ctx)]);
+  const [{ resellers, deals, leads }, settings] = await Promise.all([data(ctx), loadSettings(ctx)]);
   const byLead = groupDeals(deals);
+  const leadBy = new Map(leads.map((l) => [l.code, l]));
   const now = ctx.now();
-  const rows = resellers.map((r) => ({ ...publicReseller(r), stats: statsFor(byLead.get(r.lead_code) ?? [], settings.product_costs.tiles_per_m2, now) }));
+  // the call follow-up lives on the linked client card (calls, results, reminders): send what the prospection view needs
+  const callInfo = (code: string) => {
+    const l = leadBy.get(code);
+    return l
+      ? { code: l.code, full_name: l.full_name, phone_e164: l.phone_e164, stage: l.stage, updated_at: l.updated_at, last_outcome: l.last_outcome, last_note: l.last_note, last_call_at: l.last_call_at, next_followup_at: l.next_followup_at, call_attempts: l.call_attempts, assigned_to: l.assigned_to }
+      : null;
+  };
+  const rows = resellers.map((r) => ({ ...publicReseller(r), stats: statsFor(byLead.get(r.lead_code) ?? [], settings.product_costs.tiles_per_m2, now), lead: callInfo(r.lead_code) }));
   rows.sort((a, b) => b.stats.revenue - a.stats.revenue || a.name.localeCompare(b.name));
   const sum = (f: (s: ResellerStats) => number) => r2(rows.reduce((a, r) => a + f(r.stats), 0));
   return {
