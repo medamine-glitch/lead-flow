@@ -177,6 +177,20 @@ describe('resellers', () => {
     expect(await syncResellerSheet(ctx, read)).toMatchObject({ changed: 1, created: 1 });
   });
 
+  it('detail page survives orders with missing or odd dates', async () => {
+    const { app, env, admin } = await setup();
+    const r = await createReseller(app, env, admin, { name: 'Karim', phone: '0661000111', status: 'prospect' });
+    expect((await app.request(`/api/resellers/${r.id}`, authed(admin), env)).status).toBe(200);
+    const store = await getStore(env);
+    const b = new Batch(store);
+    b.append('deals', { id: 'dl_x', lead_code: r.lead_code, title: 'A', amount: 500, status: 'won', won_at: '', created_at: 'n/a', items: null });
+    b.append('deals', { id: 'dl_y', lead_code: r.lead_code, title: 'B', amount: 700, status: 'won', won_at: '31/08/2026', created_at: '', items: 'oops' });
+    await b.commit();
+    const res = await app.request(`/api/resellers/${r.id}`, authed(admin), env);
+    expect(res.status).toBe(200);
+    expect((await json<{ stats: { orders: number; revenue: number } }>(res)).stats).toMatchObject({ orders: 2, revenue: 1200 });
+  });
+
   it('prices: delivery added per box unless included', () => {
     const costs = { tiles_per_box: 30, box_price: 35 };
     expect(resellerQuote({ price_tile: 20, price_plinthe: 0, price_angle: 0, delivery_included: false }, { tiles: 31, plinthes: 0, angles: 0 }, costs).total).toBe(31 * 20 + 70);

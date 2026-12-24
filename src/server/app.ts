@@ -38,8 +38,10 @@ export function createApp() {
   app.onError((err, c) => {
     if (err instanceof HttpError) return c.json({ error: err.message, details: err.details }, err.status);
     if (err instanceof ZodError) return c.json({ error: 'validation failed', details: err.flatten() }, 400);
-    console.error('unhandled', err instanceof Error ? err.message : 'unknown');
-    return c.json({ error: 'internal error' }, 500);
+    const msg = err instanceof Error ? err.message : 'unknown';
+    console.error('unhandled', msg, err instanceof Error ? err.stack : '');
+    // admins see the reason (helps fixing a bug from a screenshot); others get a generic message
+    return c.json({ error: c.get('user')?.role === 'admin' ? `internal error: ${msg}` : 'internal error' }, 500);
   });
 
   app.get('/health', (c) => c.json({ ok: true }));

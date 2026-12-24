@@ -60,6 +60,16 @@ export function publicReseller(r: Reseller) {
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
+/** ISO time of a value read from the sheet, '' when it is not a readable date (never throws). */
+const isoOf = (v: unknown): string => {
+  if (v === null || v === undefined || v === '') return '';
+  const t = typeof v === 'number' ? (v > 20000 && v < 80000 ? (v - 25569) * 86_400_000 : NaN) : Date.parse(String(v));
+  return Number.isFinite(t) ? new Date(t).toISOString() : '';
+};
+const safeDay = (v: unknown, tz: string) => {
+  const iso = isoOf(v);
+  return iso ? dayKey(iso, tz) : '';
+};
 
 export interface ResellerStats {
   orders: number; // confirmed orders
@@ -80,7 +90,7 @@ function statsFor(deals: Deal[], tilesPerM2: number, now: Date): ResellerStats {
   // deals without items (entered by hand) still count with their amount
   const noItems = won.filter((d) => !d.items || typeof d.items !== 'object');
   const revenue = r2(ps.sold + noItems.reduce((a, d) => a + (d.amount || 0), 0));
-  const last = deals.filter((d) => ['won', 'open'].includes(d.status)).map((d) => d.won_at || d.created_at).sort().pop() ?? '';
+  const last = deals.filter((d) => ['won', 'open'].includes(d.status)).map((d) => isoOf(d.won_at) || isoOf(d.created_at)).filter(Boolean).sort().pop() ?? '';
   return {
     orders: won.length,
     open: deals.filter((d) => d.status === 'open').length,
@@ -140,11 +150,11 @@ export async function resellerDetail(ctx: AppCtx, id: string) {
   const list = mine
     .map((d) => {
       const it = (d.items && typeof d.items === 'object' ? d.items : null) as OrderItems | null;
-      const sold = it ? (it.price || 0) + (it.advance || 0) : d.amount || 0;
-      const cost = it?.mafloor || 0;
-      const at = d.won_at || d.created_at;
-      if (d.status === 'won') {
-        const row = months.get(dayKey(at, tz).slice(0, 7));
+      const sold = it ? (Number(it.price) || 0) + (Number(it.advance) || 0) : Number(d.amount) || 0;
+      const cost = Number(it?.mafloor) || 0;
+      const at = isoOf(d.won_at) || isoOf(d.created_at);
+      if (d.status === 'won' && at) {
+        const row = months.get(safeDay(at, tz).slice(0, 7));
         if (row) { row.revenue = r2(row.revenue + sold); row.profit = r2(row.profit + sold - cost); row.orders++; }
       }
       return { id: d.id, title: d.title, status: d.status, at, tiles: it?.tiles || 0, colors: it?.colors ?? {}, sold: r2(sold), cost: r2(cost), profit: r2(sold - cost) };
@@ -453,11 +463,12 @@ export async function resellerAlerts(ctx: AppCtx): Promise<number> {
   for (const r of resellers) {
     if (r.status !== 'active') continue;
     const s = statsFor(byLead.get(r.lead_code) ?? [], settings.product_costs.tiles_per_m2, now);
-    const since = s.last_order_at || r.created_at;
+    const since = s.last_order_at || isoOf(r.created_at);
+    if (!since) continue;
     const idle = Math.floor((now.getTime() - new Date(since).getTime()) / 86_400_000);
     if (idle < days || (r.alerted_at && r.alerted_at > since)) continue; // one alert per quiet period
     const label = r.company || r.name;
-    for (const a of admins) notify(b, pushes, { user_id: a.id, kind: 'reseller_idle', title: `🏪 ${label}: pas de commande depuis ${idle} jours`, body: s.last_order_at ? `Dernière commande le ${dayKey(s.last_order_at, settings.timezone)}` : 'Aucune commande encore', lead_code: r.lead_code, now: now.toISOString() });
+    for (const a of admins) notify(b, pushes, { user_id: a.id, kind: 'reseller_idle', title: `🏪 ${label}: pas de commande depuis ${idle} jours`, body: s.last_order_at ? `Dernière commande le ${safeDay(s.last_order_at, settings.timezone)}` : 'Aucune commande encore', lead_code: r.lead_code, now: now.toISOString() });
     b.update('resellers', r.id, { alerted_at: now.toISOString() });
     n++;
   }
