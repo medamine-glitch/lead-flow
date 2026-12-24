@@ -451,14 +451,15 @@ function GoalsEditor({ data }: { data: SettingsData }) {
           <div className="sm:col-span-2">
             <Toggle checked={g.enabled} onChange={(v) => setG({ ...g, enabled: v })} label="Activer les objectifs et les points" />
           </div>
-          {target('calls', 'Appels par jour', 'Tous les appels notés, joints ou non.')}
+          {!(g.smart_followups || g.smart_new_leads) && target('calls', 'Appels par jour', 'Nombre fixe d’appels, joints ou non.')}
           {target('reached', 'Personnes jointes par jour', 'Appels sauf « pas de réponse » et « mauvais numéro ».')}
           {target('orders', 'Commandes envoyées par jour', 'Commandes envoyées pour validation (sauf refusées).')}
           {target('sales', 'Ventes par jour', 'Leads passés en Gagné.')}
           <div className="flex flex-col gap-2 sm:col-span-2">
-            <p className="text-sm font-medium">Objectifs automatiques (selon le travail de chaque agent)</p>
-            <Toggle checked={g.smart_followups} onChange={(v) => setG({ ...g, smart_followups: v })} label="Faire toutes les relances prévues aujourd’hui et en retard" />
-            <Toggle checked={g.smart_new_leads} onChange={(v) => setG({ ...g, smart_new_leads: v })} label="Appeler tous ses nouveaux leads (arrivés avant la fin de la journée de travail)" />
+            <p className="text-sm font-medium">Appels du jour : objectif automatique (selon le travail de chaque agent)</p>
+            <p className="text-xs text-muted-foreground">L’objectif d’appels = les clients à appeler ce jour-là, chacun compté une fois. Il change chaque jour. Désactivez les deux pour revenir à un nombre fixe.</p>
+            <Toggle checked={g.smart_followups} onChange={(v) => setG({ ...g, smart_followups: v })} label="Compter les rappels et relances prévus aujourd’hui et en retard" />
+            <Toggle checked={g.smart_new_leads} onChange={(v) => setG({ ...g, smart_new_leads: v })} label="Compter ses nouveaux leads jamais appelés (arrivés avant la fin de la journée de travail)" />
           </div>
         </CardContent>
       </Card>

@@ -108,7 +108,7 @@ function Header({ detail, onClose, onChat }: { detail: LeadDetail; onClose: () =
   const { t } = useI18n();
   const boot = useBoot();
   const l = detail.lead;
-  const { openQuickLog } = useQuickLog();
+  const { openQuickLog, startCall } = useQuickLog();
   const { requestStage } = useStageDialogs();
   const update = useUpdateLead();
   const hasChat = detail.messages.length > 0;
@@ -141,7 +141,7 @@ function Header({ detail, onClose, onChat }: { detail: LeadDetail; onClose: () =
       </div>
       <div className="mt-3 grid grid-cols-3 gap-2">
         <Button asChild variant="outline" size="lg">
-          <a href={`tel:${l.phone_e164}`}>
+          <a href={`tel:${l.phone_e164}`} onClick={() => startCall(l)}>
             <Phone /> {t('lead.call')}
           </a>
         </Button>

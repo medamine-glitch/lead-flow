@@ -77,7 +77,7 @@ function GoalRow({ g }: { g: Goal }) {
           {g.met ? <Check className="size-3.5" /> : <Target className="size-3" />}
         </span>
         <span className="min-w-0 flex-1 truncate">
-          {GOAL_LABEL[g.key]}
+          {g.key === 'calls' && g.smart ? 'Appels du jour (clients à appeler)' : GOAL_LABEL[g.key]}
           {g.smart && <span className="ms-1.5 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">auto</span>}
         </span>
         <span className="tabular font-semibold">

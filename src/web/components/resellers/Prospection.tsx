@@ -40,7 +40,7 @@ type Group = 'today' | 'never' | 'later' | 'interested' | 'done' | 'all';
 /** Who to call, what happened, what's next: the calling plan for the contacts met at a trade show (SIB 2026). */
 export function Prospection({ rows }: { rows: Row[] }) {
   const boot = useBoot();
-  const { openQuickLog } = useQuickLog();
+  const { openQuickLog, startCall } = useQuickLog();
   const openLead = useOpenLead();
   const [group, setGroup] = useState<Group>('today');
   const [q, setQ] = useState('');
@@ -185,7 +185,7 @@ export function Prospection({ rows }: { rows: Row[] }) {
                   </div>
                   <div className="flex shrink-0 gap-1.5">
                     <Button size="sm" variant="outline" asChild>
-                      <a href={`tel:${phone}`} aria-label={`Appeler ${r.company || r.name}`}><Phone /> Appeler</a>
+                      <a href={`tel:${phone}`} onClick={() => l && startCall(l)} aria-label={`Appeler ${r.company || r.name}`}><Phone /> Appeler</a>
                     </Button>
                     <Button size="icon-sm" variant="ghost" asChild>
                       <a href={`https://wa.me/${phone.replace(/\D/g, '')}`} target="_blank" rel="noreferrer" aria-label="WhatsApp" title="WhatsApp"><MessageCircle /></a>

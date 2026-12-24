@@ -49,10 +49,11 @@ describe('daily goals and points', () => {
     const r = await goalsReport(ctx, '2026-12-16', agent.id);
     const p = r.people[0];
     const by = Object.fromEntries(p.goals.map((g) => [g.key, g]));
-    expect(by.calls).toMatchObject({ target: 2, done: 2, met: true });
+    // one automatic calls goal: 2 follow-ups + 2 new leads to call that day, 2 of them handled
+    expect(by.calls).toMatchObject({ target: 4, done: 2, met: false, smart: true });
     expect(by.reached).toMatchObject({ target: 1, done: 1, met: true });
-    expect(by.followups).toMatchObject({ target: 2, done: 1, met: false, smart: true });
-    expect(by.new_leads).toMatchObject({ target: 2, done: 1, met: false, smart: true });
+    expect(by.followups).toBeUndefined();
+    expect(by.new_leads).toBeUndefined();
     expect(p.todo.followups.map((l) => l.code)).toEqual(['FUP002']);
     expect(p.todo.new_leads.map((l) => l.code)).toEqual(['NEW002']);
     expect(p.all_met).toBe(false);

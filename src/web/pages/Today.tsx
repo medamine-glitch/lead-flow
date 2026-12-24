@@ -101,7 +101,7 @@ function TodayRow({ row, section }: { row: Row; section: string }) {
   const boot = useBoot();
   const qc = useQueryClient();
   const openLead = useOpenLead();
-  const { openQuickLog } = useQuickLog();
+  const { openQuickLog, startCall } = useQuickLog();
   const [picking, setPicking] = useState(false);
   const l = row.lead;
   const refresh = () => {
@@ -154,7 +154,7 @@ function TodayRow({ row, section }: { row: Row; section: string }) {
       </button>
       <div className="flex items-center gap-1.5">
         <Button asChild variant="outline" size="icon" aria-label={t('lead.call')}>
-          <a href={`tel:${l.phone_e164}`}>
+          <a href={`tel:${l.phone_e164}`} onClick={() => startCall(l)}>
             <Phone />
           </a>
         </Button>

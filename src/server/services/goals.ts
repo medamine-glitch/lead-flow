@@ -6,7 +6,9 @@ import { loadSettings, type AppCtx } from '../context';
  * Daily goals and points ("game" for the team).
  *
  * Goals of a day for one agent:
- *  - fixed targets set by the admin (Settings › Objectifs): calls, people reached, orders sent, sales;
+ *  - "Appels du jour": the follow-ups and new leads below merged into one list of clients to call (target varies
+ *    every day); the admin's fixed calls target applies only when both automatic goals are off;
+ *  - fixed targets set by the admin (Settings › Objectifs): people reached, orders sent, sales;
  *  - smart goals from the agent's own workload:
  *      follow-ups = reminders of their leads due that day or overdue, still open at the start of the day
  *                   (or due during it); done = closed that day;
@@ -135,10 +137,16 @@ export function scoreDay(t: Data, ix: ReturnType<typeof index>, settings: Settin
 
   const goals: Goal[] = [];
   const fixed = (key: GoalKey, target: number, done: number) => target > 0 && goals.push({ key, target, done, met: done >= target, smart: false });
-  fixed('calls', g.calls, calls.length);
+  // "Appels du jour": the clients this agent has to call that day (call-backs due or late + new leads never
+  // called), each counted once; done = handled that day. The fixed calls target is used only when both
+  // automatic goals are off.
+  const handled = (c: string) => fuDone.has(c) || nlDone.includes(c) || calledToday.has(c);
+  if (g.smart_followups || g.smart_new_leads) {
+    const todo = new Set([...fuDone, ...fuLeft, ...nlDone, ...nlLeft]);
+    const done = [...todo].filter(handled).length;
+    if (todo.size > 0) goals.push({ key: 'calls', target: todo.size, done, met: done >= todo.size, smart: true });
+  } else fixed('calls', g.calls, calls.length);
   fixed('reached', g.reached, reached);
-  if (g.smart_followups && fuDone.size + fuLeft.size > 0) goals.push({ key: 'followups', target: fuDone.size + fuLeft.size, done: fuDone.size, met: fuLeft.size === 0, smart: true });
-  if (g.smart_new_leads && nlDone.length + nlLeft.length > 0) goals.push({ key: 'new_leads', target: nlDone.length + nlLeft.length, done: nlDone.length, met: nlLeft.length === 0, smart: true });
   fixed('orders', g.orders, orders);
   fixed('sales', g.sales, sales);
 
@@ -162,8 +170,8 @@ export function scoreDay(t: Data, ix: ReturnType<typeof index>, settings: Settin
     points: Object.values(breakdown).reduce((a, b) => a + b, 0),
     breakdown,
     todo: {
-      followups: [...fuLeft].map((c) => todoLead(ix, c)),
-      new_leads: nlLeft.map((c) => todoLead(ix, c)),
+      followups: [...fuLeft].filter((c) => !handled(c)).map((c) => todoLead(ix, c)),
+      new_leads: nlLeft.filter((c) => !handled(c) && !fuLeft.has(c)).map((c) => todoLead(ix, c)),
     },
   };
 }
