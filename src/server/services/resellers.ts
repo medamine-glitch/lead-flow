@@ -50,7 +50,7 @@ export type ResellerInput = z.infer<typeof resellerInputSchema>;
 
 /** The resellers tab is added after the first setup: create it on demand. */
 export async function ensureResellers(ctx: AppCtx) {
-  await ctx.store.ensureTabs?.(['resellers']);
+  await ctx.store.ensureTabs?.(['resellers', 'orders']);
 }
 
 /** What the admin sees (never the password hash). */
