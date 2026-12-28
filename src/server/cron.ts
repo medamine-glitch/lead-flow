@@ -72,7 +72,18 @@ export async function runCron(ctx: AppCtx, tasks: CronTask[]): Promise<CronRepor
   if (all || tasks.includes('ads')) {
     await step('ads', async () => {
       const { metaAdsConfigured, syncMetaAdSpend } = await import('./services/metaAds');
-      if (metaAdsConfigured(ctx.env)) report.adSpend = (await syncMetaAdSpend(ctx)).written;
+      if (metaAdsConfigured(ctx.env)) {
+        const res = await syncMetaAdSpend(ctx);
+        report.adSpend = res.written;
+        // the whole history of spend must be in the dashboard's daily stats (All time CAC / ROAS), not only the
+        // recent days the 30-min stats step rebuilds: rebuild everything after a history import, and once.
+        const FULL = 'stats:full-after-ads:v1';
+        if (res.days > 30 || !(await ctx.env.KV.get(FULL))) {
+          const { refreshDailyStats } = await import('./services/stats');
+          await refreshDailyStats(ctx, { all: true });
+          await ctx.env.KV.put(FULL, new Date().toISOString());
+        }
+      }
     });
   }
   if (all || tasks.includes('sync')) {

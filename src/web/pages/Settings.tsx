@@ -303,6 +303,8 @@ function Integrations({ data }: { data: SettingsData }) {
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <span className="text-xs text-muted-foreground">Ad account <code className="rounded bg-muted px-1">{i.metaAds.accountId}</code></span>
               <Button size="sm" variant="outline" onClick={() => api<{ rows: number; written: number }>('/settings/meta-ads-sync', { method: 'POST', body: { days: 30 } }).then((r) => toast.success(`Synced: ${r.rows} Meta rows, ${r.written} expense change(s)`)).catch((e: Error) => toast.error(e.message))}>Sync last 30 days now</Button>
+              <Button size="sm" variant="outline" onClick={() => { toast.info('Importing the full history, this can take a minute…'); api<{ rows: number; written: number }>('/settings/meta-ads-sync', { method: 'POST', body: { days: 400 } }).then((r) => toast.success(`Full history: ${r.rows} Meta rows, ${r.written} expense change(s)`)).catch((e: Error) => toast.error(e.message)); }}>Re-import full history</Button>
+              <span className="w-full text-xs text-muted-foreground">Automatic every hour. Not needed day to day: the buttons only force an update now.</span>
             </div>
           ) : (
             <p className="text-xs text-destructive">Set META_ADS_ACCOUNT_ID and META_ADS_TOKEN (ads_read) to enable.</p>
