@@ -24,7 +24,12 @@ export default function Login() {
   const onSubmit = async (v: Form) => {
     setError('');
     try {
-      await api('/auth/login', { body: v });
+      // a passing server hiccup (Google Sheets slow to answer) should not block the login: try once more
+      await api('/auth/login', { body: v }).catch(async (e) => {
+        if (!(e instanceof ApiError) || e.status < 500) throw e;
+        await new Promise((r) => setTimeout(r, 1500));
+        return api('/auth/login', { body: v });
+      });
       await Promise.all([qc.invalidateQueries({ queryKey: ['me'] }), qc.invalidateQueries({ queryKey: ['portal'] })]);
       navigate('/', { replace: true });
     } catch (e) {

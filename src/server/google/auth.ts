@@ -54,12 +54,18 @@ export async function getAccessToken(creds: GoogleCreds, kv: KVNamespace, fetchF
     return cached.token;
   }
   const assertion = await signJwt(creds);
-  const res = await fetchFn(TOKEN_URL, {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }).toString(),
-  });
-  if (!res.ok) throw new Error(`google token error ${res.status}`);
+  // Google's token endpoint fails now and then (5xx / network): retry a few times before giving up
+  let res: Response | undefined;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    res = await fetchFn(TOKEN_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }).toString(),
+    }).catch(() => undefined);
+    if (res?.ok || (res && res.status < 500 && res.status !== 429)) break;
+    await new Promise((r) => setTimeout(r, 400 * 2 ** attempt));
+  }
+  if (!res?.ok) throw new Error(`google token error ${res?.status ?? 'network'}`);
   const data = (await res.json()) as { access_token: string; expires_in: number };
   const exp = nowMs + Math.min(data.expires_in, TTL_SECONDS) * 1000;
   mem = { token: data.access_token, exp };
