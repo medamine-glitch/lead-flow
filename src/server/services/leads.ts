@@ -268,6 +268,7 @@ export async function updateLead(
   if (user.role !== 'admin' && patch.assigned_to !== undefined && patch.assigned_to !== user.id && patch.assigned_to !== fresh.assigned_to) {
     throw forbidden('agents can only assign leads to themselves');
   }
+  if (user.role !== 'admin' && patch.archived !== undefined) throw forbidden('only an admin can delete a lead');
   const conflicts: string[] = [];
   const cached = await ctx.store.get('leads', code);
   if (expectedUpdatedAt && fresh.updated_at !== expectedUpdatedAt) {

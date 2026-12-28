@@ -55,6 +55,21 @@ describe('resellers', () => {
     expect((await app.request(`/api/leads/${r.lead_code}`, authed(admin), env)).status).toBe(200);
   });
 
+  it('a lead can be added without a name, and only an admin can delete (archive) it', async () => {
+    const { app, env, admin } = await setup();
+    const res = await app.request('/api/leads', authed(admin, { method: 'POST', body: JSON.stringify({ phone: '0661223344', source: 'whatsapp' }) }), env);
+    expect(res.status).toBe(201);
+    const { lead } = await json<{ lead: { code: string; full_name: string } }>(res);
+    expect(lead.full_name).toBe('');
+    const agent = await login(app, env, 'sara@demo.local', 'agent1234');
+    await app.request(`/api/leads/${lead.code}`, authed(admin, { method: 'PATCH', body: JSON.stringify({ assigned_to: '' }) }), env);
+    expect((await app.request(`/api/leads/${lead.code}`, authed(agent, { method: 'PATCH', body: JSON.stringify({ archived: true }) }), env)).status).toBe(403);
+    const ok = await app.request(`/api/leads/${lead.code}`, authed(admin, { method: 'PATCH', body: JSON.stringify({ archived: true, surface: 22.5 }) }), env);
+    expect(ok.status).toBe(200);
+    const list = await json<{ leads: { code: string }[] }>(await app.request('/api/leads', authed(admin), env));
+    expect(list.leads.some((l) => l.code === lead.code)).toBe(false);
+  });
+
   it('agents see only the won clients they handle', async () => {
     const { canAccess } = await import('../src/server/services/leads');
     const agent = { id: 'u_aya', role: 'agent' as const };

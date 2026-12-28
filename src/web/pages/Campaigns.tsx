@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import type { GroupMetrics } from '@shared/metrics';
 import type { Campaign } from '@shared/types';
-import { presetRange } from '@/components/RangePicker';
+import { RangePicker, useRange } from '@/components/RangePicker';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -12,56 +12,124 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Input, Label, Select } from '@/components/ui/input';
 import { EmptyState, Skeleton } from '@/components/ui/misc';
 import { api, ApiError } from '@/lib/api';
-import { money, num, pct, ratio } from '@/lib/format';
+import { money, num, ratio } from '@/lib/format';
 import { useI18n } from '@/lib/i18n';
+
+interface MetaCampaign {
+  id: string;
+  name: string;
+  effective_status: string;
+  objective?: string;
+  start_time?: string;
+  stop_time?: string;
+}
+
+interface Row {
+  id: string;
+  name: string;
+  sub: string;
+  status: string;
+  active: boolean;
+  m?: GroupMetrics;
+  crm?: Campaign;
+}
+
+const STATUS_FR: Record<string, string> = { ACTIVE: 'Active', PAUSED: 'En pause', CAMPAIGN_PAUSED: 'En pause', ADSET_PAUSED: 'En pause', ARCHIVED: 'Archivée', WITH_ISSUES: 'Problème', IN_PROCESS: 'En cours', PENDING_REVIEW: 'En revue', DISAPPROVED: 'Refusée' };
 
 export default function Campaigns() {
   const { t } = useI18n();
   const [edit, setEdit] = useState<Campaign | 'new' | null>(null);
-  const range = presetRange('30d');
+  const { preset, range, setPreset } = useRange();
+  const [show, setShow] = useState<'all' | 'active' | 'spent'>('spent');
   const { data, isLoading } = useQuery({ queryKey: ['campaigns'], queryFn: () => api<{ campaigns: Campaign[] }>('/campaigns') });
+  const meta = useQuery({ queryKey: ['campaigns', 'meta'], queryFn: () => api<{ configured: boolean; campaigns: MetaCampaign[]; error?: string }>('/campaigns/meta'), staleTime: 300_000 });
   const dash = useQuery({ queryKey: ['dashboard', range], queryFn: () => api<{ campaigns: GroupMetrics[] }>(`/dashboard?from=${range.from}&to=${range.to}`) });
   const metrics = new Map((dash.data?.campaigns ?? []).map((c) => [c.key, c]));
 
+  const rows: Row[] = [];
+  const used = new Set<string>();
+  const crmUsed = new Set<string>();
+  for (const mc of meta.data?.campaigns ?? []) {
+    // same key as the spend sync: a CRM campaign whose utm_campaign is the Meta name or id, else the Meta name
+    const crm = data?.campaigns.find((c) => c.utm_campaign === mc.name || c.utm_campaign === mc.id);
+    const key = crm?.utm_campaign ?? mc.name;
+    const m = metrics.get(key) ?? metrics.get(mc.id);
+    used.add(key);
+    used.add(mc.id);
+    if (crm) crmUsed.add(crm.id);
+    rows.push({ id: mc.id, name: mc.name, sub: `Meta · ${mc.objective?.replace('OUTCOME_', '').toLowerCase() ?? ''}${mc.start_time ? ` · depuis ${mc.start_time.slice(0, 10)}` : ''}`, status: STATUS_FR[mc.effective_status] ?? mc.effective_status, active: mc.effective_status === 'ACTIVE', m, crm });
+  }
+  for (const c of data?.campaigns ?? []) {
+    if (crmUsed.has(c.id)) continue;
+    used.add(c.utm_campaign);
+    rows.push({ id: c.id, name: c.name, sub: `${c.platform} · ${c.utm_campaign}`, status: c.status, active: c.status === 'active', m: metrics.get(c.utm_campaign), crm: c });
+  }
+  // spend or leads under a key no campaign above uses (deleted Meta campaigns, other utm values)
+  for (const m of dash.data?.campaigns ?? []) {
+    if (used.has(m.key) || !(m.adSpend || m.leads || m.won)) continue;
+    rows.push({ id: `k:${m.key}`, name: m.key === '(none)' || !m.key ? 'Sans campagne (bouche à oreille, direct…)' : m.key, sub: 'Autre source', status: '', active: false, m });
+  }
+  const visible = rows
+    .filter((r) => (show === 'active' ? r.active : show === 'spent' ? !!(r.m?.adSpend || r.m?.leads || r.m?.won) || r.active : true))
+    .sort((a, b) => Number(b.active) - Number(a.active) || (b.m?.adSpend ?? 0) - (a.m?.adSpend ?? 0));
+  const total = visible.reduce((s, r) => ({ spend: s.spend + (r.m?.adSpend ?? 0), won: s.won + (r.m?.won ?? 0), revenue: s.revenue + (r.m?.revenue ?? 0) }), { spend: 0, won: 0, revenue: 0 });
+
   return (
     <div className="flex flex-col gap-4">
-      <header className="flex items-center gap-2">
+      <header className="flex flex-wrap items-center gap-2">
         <h1 className="text-2xl font-semibold tracking-tight">{t('nav.campaigns')}</h1>
-        <Button className="ms-auto" onClick={() => setEdit('new')}>
-          <Plus /> {t('common.add')}
-        </Button>
+        <div className="ms-auto flex flex-wrap items-center gap-2">
+          <RangePicker preset={preset} onChange={setPreset} />
+          <Select value={show} onChange={(e) => setShow(e.target.value as typeof show)} className="w-48" aria-label="Campagnes affichées">
+            <option value="spent">Avec dépenses / leads</option>
+            <option value="active">Actives seulement</option>
+            <option value="all">Toutes les campagnes</option>
+          </Select>
+          <Button variant="outline" onClick={() => setEdit('new')}>
+            <Plus /> {t('common.add')}
+          </Button>
+        </div>
       </header>
       <p className="text-sm text-muted-foreground">
-        A campaign links your ads to leads through its <code className="rounded bg-muted px-1">utm_campaign</code>. Use the same value in your ad URLs. Metrics: last 30 days.
+        Toutes les campagnes de votre compte Meta Ads, lues automatiquement. Dépenses synchronisées chaque heure. CAC = ce que vous a coûté un client qui a acheté.
       </p>
-      {isLoading && <Skeleton className="h-40" />}
-      {data && data.campaigns.length === 0 && <EmptyState icon={Megaphone} title="No campaigns yet" hint="Add one per ad campaign to track clicks, real messages, cost per lead and ROAS." />}
+      {meta.data && !meta.data.configured && <p className="text-sm text-destructive">Meta Ads n’est pas connecté (Settings › Integrations).</p>}
+      {meta.data?.error && <p className="text-sm text-destructive">Meta : {meta.data.error}</p>}
+      {(isLoading || meta.isLoading) && <Skeleton className="h-40" />}
+      {visible.length > 0 && (
+        <div className="grid grid-cols-3 gap-3">
+          <Card className="p-3"><p className="text-xs text-muted-foreground">Dépensé</p><p className="tabular text-lg font-semibold">{money(total.spend)}</p></Card>
+          <Card className="p-3"><p className="text-xs text-muted-foreground">Clients gagnés</p><p className="tabular text-lg font-semibold">{num(total.won)}</p></Card>
+          <Card className="p-3"><p className="text-xs text-muted-foreground">Coût par client (CAC)</p><p className="tabular text-lg font-semibold">{money(total.won ? total.spend / total.won : null)}</p></Card>
+        </div>
+      )}
+      {!isLoading && !meta.isLoading && visible.length === 0 && <EmptyState icon={Megaphone} title="Aucune campagne sur cette période" hint="Changez la période ou affichez « Toutes les campagnes »." />}
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {data?.campaigns.map((c) => {
-          const m = metrics.get(c.utm_campaign);
+        {visible.map((r) => {
+          const m = r.m;
           return (
-            <Card key={c.id} className="p-4">
+            <Card key={r.id} className="p-4">
               <div className="flex items-start gap-2">
                 <div className="min-w-0 flex-1">
-                  <p className="truncate font-semibold">{c.name}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {c.platform} · <code>{c.utm_campaign}</code>
-                  </p>
+                  <p className="truncate font-semibold" title={r.name}>{r.name}</p>
+                  <p className="truncate text-xs text-muted-foreground">{r.sub}</p>
                 </div>
-                <Badge variant={c.status === 'active' ? 'default' : 'secondary'}>{c.status}</Badge>
-                <Button size="icon-sm" variant="ghost" onClick={() => setEdit(c)} aria-label="Edit">
-                  <Pencil />
-                </Button>
+                {r.status && <Badge variant={r.active ? 'default' : 'secondary'}>{r.status}</Badge>}
+                {r.crm && (
+                  <Button size="icon-sm" variant="ghost" onClick={() => setEdit(r.crm!)} aria-label="Edit">
+                    <Pencil />
+                  </Button>
+                )}
               </div>
               <dl className="tabular mt-3 grid grid-cols-3 gap-2 text-sm">
-                <Metric label="Clicks" v={num(m?.clicks ?? 0)} />
+                <Metric label="Dépensé" v={money(m?.adSpend ?? 0, { compact: true })} />
+                <Metric label="Leads" v={num(m?.leads ?? 0)} />
+                <Metric label="Coût / lead" v={money(m?.costPerLead ?? null)} />
+                <Metric label="Clients gagnés" v={num(m?.won ?? 0)} />
+                <Metric label="Coût / client" v={money(m?.cac ?? null)} />
+                <Metric label="Chiffre d’affaires" v={money(m?.revenue ?? 0, { compact: true })} />
                 <Metric label="Messages" v={num(m?.waLeads ?? 0)} />
-                <Metric label="Click→msg" v={pct(m?.clickToMessageRate ?? null)} />
-                <Metric label="Spend" v={money(m?.adSpend ?? 0, { compact: true })} />
-                <Metric label="CPL" v={money(m?.costPerLead ?? null)} />
-                <Metric label="CAC" v={money(m?.cac ?? null)} />
-                <Metric label="Won" v={num(m?.won ?? 0)} />
-                <Metric label="Revenue" v={money(m?.revenue ?? 0, { compact: true })} />
+                <Metric label="Clics" v={num(m?.clicks ?? 0)} />
                 <Metric label="ROAS" v={ratio(m?.roas ?? null)} />
               </dl>
             </Card>

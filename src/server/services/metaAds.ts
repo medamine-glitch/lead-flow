@@ -151,3 +151,33 @@ export async function campaignForAd(env: Env, adId: string): Promise<string> {
   const map = (await env.KV.get(AD_MAP_KEY, 'json').catch(() => null)) as Record<string, string> | null;
   return map?.[adId] ?? adId;
 }
+
+export interface MetaCampaign {
+  id: string;
+  name: string;
+  effective_status: string;
+  objective?: string;
+  start_time?: string;
+  stop_time?: string;
+}
+
+/** Every campaign of the ad account (active, paused, archived…), newest first. */
+export async function fetchMetaCampaigns(env: Env, fetchFn: typeof fetch = fetch): Promise<MetaCampaign[]> {
+  const version = env.WHATSAPP_GRAPH_VERSION ?? 'v21.0';
+  const params = new URLSearchParams({
+    fields: 'id,name,effective_status,objective,start_time,stop_time',
+    effective_status: JSON.stringify(['ACTIVE', 'PAUSED', 'ARCHIVED', 'CAMPAIGN_PAUSED', 'ADSET_PAUSED', 'IN_PROCESS', 'WITH_ISSUES', 'PENDING_REVIEW', 'DISAPPROVED', 'PREAPPROVED', 'PENDING_BILLING_INFO']),
+    limit: '200',
+    access_token: metaAdsToken(env)!,
+  });
+  let url: string | undefined = `https://graph.facebook.com/${version}/${accountPath(env.META_ADS_ACCOUNT_ID!)}/campaigns?${params}`;
+  const out: MetaCampaign[] = [];
+  for (let page = 0; url && page < 10; page++) {
+    const res = await fetchFn(url);
+    const body = (await res.json().catch(() => ({}))) as { data?: MetaCampaign[]; paging?: { next?: string }; error?: { message?: string } };
+    if (!res.ok) throw new Error(`Meta campaigns ${res.status}: ${body.error?.message ?? 'request failed'}`);
+    out.push(...(body.data ?? []));
+    url = body.paging?.next;
+  }
+  return out;
+}

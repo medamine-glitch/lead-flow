@@ -47,6 +47,13 @@ export default function QuickLogDialog({ lead, onClose, startedAt }: { lead: Min
   const [noFollowup, setNoFollowup] = useState(false);
   const [keepTrying, setKeepTrying] = useState(false);
   const [lostReason, setLostReason] = useState('');
+  // unknown client (WhatsApp lead typed in without a name): ask who it was once the call is done
+  const askName = !lead.full_name?.trim();
+  const [name, setName] = useState('');
+  const [city, setCity] = useState('');
+  const [surface, setSurface] = useState('');
+  const reachedClient = !!outcome && !['no_answer', 'wrong_number'].includes(outcome);
+  const nameMissing = askName && reachedClient && !name.trim();
 
   const plan = useMemo(
     () =>
@@ -64,8 +71,13 @@ export default function QuickLogDialog({ lead, onClose, startedAt }: { lead: Min
   }, [plan, touched, outcome]);
 
   const save = useMutation({
-    mutationFn: () =>
-      api<{ lead: Lead; plan: { dueAt: string | null; createDeal: boolean } }>(`/leads/${lead.code}/calls`, {
+    mutationFn: async () => {
+      const info: Record<string, string | number> = {};
+      if (name.trim()) info.full_name = name.trim();
+      if (city.trim()) info.city = city.trim();
+      if (Number(surface.replace(',', '.')) > 0) info.surface = Number(surface.replace(',', '.'));
+      if (Object.keys(info).length) await api(`/leads/${lead.code}`, { method: 'PATCH', body: info });
+      return api<{ lead: Lead; plan: { dueAt: string | null; createDeal: boolean } }>(`/leads/${lead.code}/calls`, {
         body: {
           outcome,
           note: note.trim(),
@@ -73,7 +85,8 @@ export default function QuickLogDialog({ lead, onClose, startedAt }: { lead: Min
           lost_reason: lostReason,
           keep_trying: keepTrying || undefined,
         },
-      }),
+      });
+    },
     onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ['leads'] });
       qc.invalidateQueries({ queryKey: ['lead', lead.code] });
@@ -95,11 +108,11 @@ export default function QuickLogDialog({ lead, onClose, startedAt }: { lead: Min
         const o = boot.outcomes[Number(e.key) - 1];
         if (o) setOutcome(o.id);
       }
-      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && outcome) save.mutate();
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && outcome && !nameMissing) save.mutate();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [boot.outcomes, outcome, save]);
+  }, [boot.outcomes, outcome, save, nameMissing]);
 
   const setPreset = (p: (typeof PRESETS)[number]) => {
     setTouched(true);
@@ -135,7 +148,7 @@ export default function QuickLogDialog({ lead, onClose, startedAt }: { lead: Min
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (outcome) save.mutate();
+            if (outcome && !nameMissing) save.mutate();
           }}
           className="flex flex-col gap-4"
         >
@@ -160,6 +173,15 @@ export default function QuickLogDialog({ lead, onClose, startedAt }: { lead: Min
               ))}
             </div>
           </fieldset>
+
+          {askName && reachedClient && (
+            <div className="grid grid-cols-2 gap-2 rounded-2xl border border-primary/30 bg-accent/40 p-3">
+              <p className="col-span-2 text-sm font-medium">Qui était-ce ? Le nom est obligatoire.</p>
+              <Input className="col-span-2" value={name} onChange={(e) => setName(e.target.value)} placeholder="Nom du client *" maxLength={120} aria-label="Nom du client" autoFocus />
+              <Input value={city} onChange={(e) => setCity(e.target.value)} placeholder="Ville" maxLength={80} aria-label="Ville" />
+              <Input value={surface} onChange={(e) => setSurface(e.target.value)} placeholder="Surface (m²)" inputMode="decimal" aria-label="Surface en m²" />
+            </div>
+          )}
 
           <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('call.note')} maxLength={500} aria-label={t('call.note')} />
 
@@ -253,7 +275,7 @@ export default function QuickLogDialog({ lead, onClose, startedAt }: { lead: Min
                 </Button>
               )
             )}
-            <Button type="submit" size="lg" disabled={!outcome || save.isPending || (plan?.confirmLost && !lostReason)} variant={plan?.confirmLost ? 'destructive' : 'default'}>
+            <Button type="submit" size="lg" disabled={!outcome || nameMissing || save.isPending || (plan?.confirmLost && !lostReason)} variant={plan?.confirmLost ? 'destructive' : 'default'}>
               {plan?.confirmLost ? `${t('call.save')} · ${t('call.markLost')}` : t('call.save')}
             </Button>
           </div>

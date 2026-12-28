@@ -14,7 +14,7 @@ import { api, ApiError } from '@/lib/api';
 import { useI18n } from '@/lib/i18n';
 
 const schema = z.object({
-  full_name: z.string().trim().min(1, 'Required').max(120),
+  full_name: z.string().trim().max(120).optional().default(''),
   phone: z.string().trim().refine((v) => !!normalizePhone(v), 'Invalid phone number'),
   city: z.string().max(80).optional().default(''),
   service_interest: z.string().max(200).optional().default(''),
@@ -54,7 +54,7 @@ export default function NewLeadDialog({ open, onOpenChange }: { open: boolean; o
         </DialogHeader>
         <form onSubmit={handleSubmit((v) => create.mutate(v))} className="grid grid-cols-2 gap-3" noValidate>
           <div className="col-span-2 flex flex-col gap-1.5">
-            <Label htmlFor="nl-name">{t('lead.name')}</Label>
+            <Label htmlFor="nl-name">{t('lead.name')} <span className="font-normal text-muted-foreground">(optionnel, demandé après l’appel)</span></Label>
             <Input id="nl-name" autoFocus {...register('full_name')} />
             {err('full_name')}
           </div>

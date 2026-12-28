@@ -42,7 +42,7 @@ export const waClickSchema = trackingSchema.extend({
 });
 
 export const manualLeadSchema = z.object({
-  full_name: str(120).min(1),
+  full_name: optStr(120), // WhatsApp leads: the name is often unknown at first, asked after the first call
   phone: str(40).min(6),
   email: z.string().trim().email().max(200).optional().or(z.literal('')).default(''),
   city: optStr(80),
@@ -59,6 +59,7 @@ export const leadPatchSchema = z
     email: z.string().trim().email().max(200).or(z.literal('')),
     city: str(80),
     service_interest: str(200),
+    surface: z.number().min(0).max(100000),
     campaign: str(),
     stage: str(40),
     assigned_to: str(),

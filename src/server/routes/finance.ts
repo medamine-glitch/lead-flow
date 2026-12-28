@@ -94,6 +94,22 @@ expenseRoutes.post('/:id/reverse', async (c) => {
 export const campaignRoutes = router();
 campaignRoutes.use('*', requireAdmin);
 campaignRoutes.get('/', async (c) => c.json({ campaigns: await c.var.app.store.list('campaigns') }));
+/** All campaigns of the Meta ad account, read live (cached 10 min). */
+campaignRoutes.get('/meta', async (c) => {
+  const app = c.var.app;
+  const { fetchMetaCampaigns, metaAdsConfigured } = await import('../services/metaAds');
+  if (!metaAdsConfigured(app.env)) return c.json({ configured: false, campaigns: [] });
+  const KEY = 'meta:campaigns:list';
+  const cached = c.req.query('fresh') ? null : await app.env.KV.get(KEY, 'json').catch(() => null);
+  if (cached) return c.json({ configured: true, campaigns: cached });
+  try {
+    const campaigns = await fetchMetaCampaigns(app.env);
+    await app.env.KV.put(KEY, JSON.stringify(campaigns), { expirationTtl: 600 });
+    return c.json({ configured: true, campaigns });
+  } catch (e) {
+    return c.json({ configured: true, campaigns: [], error: (e as Error).message });
+  }
+});
 campaignRoutes.post('/', async (c) => {
   const input = await json(c, campaignSchema);
   const app = c.var.app;

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ArrowLeft, Bell, Calculator, CalendarClock, Clock, ShoppingCart, FileText, History, MessageCircle, Phone, PhoneCall, Plus, RotateCcw, StickyNote, Wallet,
+  ArrowLeft, Bell, Calculator, CalendarClock, Clock, Copy, ShoppingCart, FileText, History, MapPin, MessageCircle, Pencil, Phone, PhoneCall, Plus, RotateCcw, Ruler, StickyNote, Trash2, Wallet,
 } from 'lucide-react';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { toast } from 'sonner';
@@ -16,7 +16,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useBoot } from '@/hooks/useBoot';
 import { useUpdateLead } from '@/hooks/useLeads';
 import { api, ApiError } from '@/lib/api';
-import { dateTime, money, relative } from '@/lib/format';
+import { dateTime, money, num, relative } from '@/lib/format';
 import { useI18n } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { FollowupText, OutcomeBadge, SourceIcon, waLink } from './bits';
@@ -114,24 +114,49 @@ function Header({ detail, onClose, onChat }: { detail: LeadDetail; onClose: () =
   const hasChat = detail.messages.length > 0;
   const [orderOpen, setOrderOpen] = useState(false);
   const [calcOpen, setCalcOpen] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
+  const lastNote = l.last_note || [...detail.notes].sort((a, b) => (a.created_at < b.created_at ? 1 : -1))[0]?.body;
+  const remove = () => {
+    if (!confirm(`Supprimer ${l.full_name || formatPhone(l.phone_e164)} ? Il disparaît du Board, de la liste, de Today et des objectifs.`)) return;
+    update.mutate(
+      { code: l.code, patch: { archived: true } },
+      {
+        onSuccess: () => {
+          onClose();
+          toast.success('Lead supprimé', { action: { label: 'Annuler', onClick: () => update.mutate({ code: l.code, patch: { archived: false } }) }, duration: 8000 });
+        },
+      },
+    );
+  };
   return (
     <header className="sticky top-0 z-10 border-b bg-card/95 p-4 backdrop-blur sm:p-5">
       <div className="flex items-start gap-3 pe-8">
         <button onClick={onClose} className="-ms-1 rounded-lg p-1 hover:bg-muted sm:hidden" aria-label="Back">
           <ArrowLeft className="size-5" />
         </button>
-        <Avatar name={l.full_name || l.phone_e164} className="size-11 text-sm" />
+        <Avatar name={l.full_name || l.phone_e164} className="size-12 text-sm" />
         <div className="min-w-0 flex-1">
-          <h2 className="flex items-center gap-2 truncate text-lg font-semibold">
-            {l.full_name || formatPhone(l.phone_e164)}
+          <h2 className="flex flex-wrap items-center gap-2 text-xl font-bold leading-tight">
+            <button onClick={() => setInfoOpen(true)} className={cn('truncate text-start hover:underline', !l.full_name && 'text-muted-foreground')} title="Modifier">
+              {l.full_name || 'Inconnu'}
+            </button>
+            {!l.full_name && <Badge variant="warning">Nom à demander</Badge>}
             {l.returned_lead && (
               <Badge variant="warning">
                 <RotateCcw className="size-3" /> {t('lead.returned')}
               </Badge>
             )}
           </h2>
-          <p className="tabular text-sm text-muted-foreground">{formatPhone(l.phone_e164)} · {l.code}</p>
-          <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+          <p className="mt-0.5 flex flex-wrap items-center gap-1 text-base">
+            <button onClick={() => copyPhone(l.phone_e164)} className="tabular whitespace-nowrap rounded-md font-medium hover:bg-muted" title="Copier le numéro">
+              {formatPhone(l.phone_e164)}
+            </button>
+            <button onClick={() => copyPhone(l.phone_e164)} className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Copier le numéro" title="Copier le numéro">
+              <Copy className="size-4" />
+            </button>
+            <span className="text-xs text-muted-foreground">· {l.code}</span>
+          </p>
+          <p className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
             <SourceIcon source={l.source} /> {t(`source.${l.source}` as 'source.form')}
             {l.campaign && <>· {l.campaign}</>}
             {l.ad_name && <>· {l.ad_name}</>}
@@ -139,6 +164,23 @@ function Header({ detail, onClose, onChat }: { detail: LeadDetail; onClose: () =
           </p>
         </div>
       </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button onClick={() => setInfoOpen(true)} className={cn('inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-sm font-medium hover:bg-muted', !l.city && 'border-dashed text-muted-foreground')}>
+          <MapPin className="size-4 text-primary" /> {l.city || 'Ville ?'}
+        </button>
+        <button onClick={() => setInfoOpen(true)} className={cn('inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-sm font-medium hover:bg-muted', !l.surface && 'border-dashed text-muted-foreground')}>
+          <Ruler className="size-4 text-primary" /> {l.surface ? `${num(l.surface)} m²` : 'Surface ?'}
+        </button>
+        {l.service_interest && <span className="inline-flex items-center rounded-xl border px-3 py-1.5 text-sm">{l.service_interest}</span>}
+        <button onClick={() => setInfoOpen(true)} className="rounded-xl p-1.5 text-muted-foreground hover:bg-muted" aria-label="Modifier les infos" title="Modifier les infos">
+          <Pencil className="size-4" />
+        </button>
+      </div>
+      {lastNote && (
+        <p className="mt-2 flex items-start gap-2 rounded-xl border border-amber-300/60 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
+          <StickyNote className="mt-0.5 size-4 shrink-0" /> <span className="line-clamp-3">{lastNote}</span>
+        </p>
+      )}
       <div className="mt-3 grid grid-cols-3 gap-2">
         <Button asChild variant="outline" size="lg">
           <a href={`tel:${l.phone_e164}`} onClick={() => startCall(l)}>
@@ -169,6 +211,7 @@ function Header({ detail, onClose, onChat }: { detail: LeadDetail; onClose: () =
         </Button>
       </div>
       {orderOpen && <OrderDialog lead={l} onClose={() => setOrderOpen(false)} />}
+      {infoOpen && <InfoDialog lead={l} onClose={() => setInfoOpen(false)} />}
       <CalculatorDialog open={calcOpen} onClose={() => setCalcOpen(false)} />
       <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
         <Select value={l.stage} onChange={(e) => requestStage(l, e.target.value)} aria-label={t('lead.stage')}>
@@ -193,9 +236,14 @@ function Header({ detail, onClose, onChat }: { detail: LeadDetail; onClose: () =
               </option>
             ))}
         </Select>
-        <div className="col-span-2 flex h-10 items-center rounded-xl border px-3 text-sm sm:col-span-1">
+        <div className={cn('flex h-10 items-center rounded-xl border px-3 text-sm', boot.isAdmin ? 'sm:col-span-1' : 'col-span-2 sm:col-span-1')}>
           <span className="text-muted-foreground">{t('lead.dealValue')}:</span>&nbsp;<span className="tabular font-semibold">{l.deal_value ? money(l.deal_value) : '–'}</span>
         </div>
+        {boot.isAdmin && (
+          <Button variant="outline" className="text-destructive hover:bg-destructive/10 sm:col-span-3 sm:justify-self-end" onClick={remove}>
+            <Trash2 /> Supprimer le lead
+          </Button>
+        )}
       </div>
     </header>
   );
@@ -205,7 +253,6 @@ function Situation({ detail }: { detail: LeadDetail }) {
   const { t } = useI18n();
   const l = detail.lead;
   const overdue = l.next_followup_at && new Date(l.next_followup_at).getTime() < Date.now();
-  const lastNote = l.last_note || [...detail.notes].sort((a, b) => (a.created_at < b.created_at ? 1 : -1))[0]?.body;
   return (
     <section aria-label={t('lead.situation')} className={cn('rounded-2xl border-2 p-4', overdue ? 'border-destructive/40 bg-destructive/5' : 'border-primary/30 bg-accent/40')}>
       <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('lead.situation')}</h3>
@@ -236,7 +283,6 @@ function Situation({ detail }: { detail: LeadDetail }) {
           </Fact>
         </div>
       )}
-      {lastNote && <p className="mt-3 rounded-xl bg-card/70 px-3 py-2 text-sm">“{lastNote}”</p>}
       {l.stage === 'lost' && l.lost_reason && (
         <p className="mt-2 text-sm text-destructive">
           {t('lead.lostReason')}: {l.lost_reason.replace(/_/g, ' ')}
@@ -437,7 +483,9 @@ function Info({ lead }: { lead: Lead }) {
   const { t } = useI18n();
   const update = useUpdateLead();
   const [form, setForm] = useState({ full_name: lead.full_name, email: lead.email, city: lead.city, service_interest: lead.service_interest });
-  const dirty = Object.entries(form).some(([k, v]) => lead[k as keyof Lead] !== v);
+  const [surface, setSurface] = useState(lead.surface ? String(lead.surface) : '');
+  const surfaceN = Number(surface.replace(',', '.')) || 0;
+  const dirty = Object.entries(form).some(([k, v]) => lead[k as keyof Lead] !== v) || surfaceN !== (lead.surface || 0);
   const rows: [string, string][] = [
     ['Code', lead.code], [t('lead.source'), lead.source], [t('lead.attribution'), lead.attribution], [t('lead.campaign'), lead.campaign],
     ['utm_source', lead.utm_source], ['utm_medium', lead.utm_medium], ['utm_campaign', lead.utm_campaign], ['utm_content', lead.utm_content],
@@ -451,7 +499,7 @@ function Info({ lead }: { lead: Lead }) {
         className="grid grid-cols-1 gap-3 sm:grid-cols-2"
         onSubmit={(e) => {
           e.preventDefault();
-          update.mutate({ code: lead.code, patch: form, expected: lead.updated_at }, { onSuccess: () => toast.success(t('common.saved')) });
+          update.mutate({ code: lead.code, patch: { ...form, surface: surfaceN }, expected: lead.updated_at }, { onSuccess: () => toast.success(t('common.saved')) });
         }}
       >
         {(['full_name', 'email', 'city', 'service_interest'] as const).map((k) => (
@@ -460,6 +508,10 @@ function Info({ lead }: { lead: Lead }) {
             <Input id={`info-${k}`} value={form[k]} onChange={(e) => setForm((f) => ({ ...f, [k]: e.target.value }))} />
           </div>
         ))}
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="info-surface">Surface (m²)</Label>
+          <Input id="info-surface" inputMode="decimal" value={surface} onChange={(e) => setSurface(e.target.value)} />
+        </div>
         <Button type="submit" disabled={!dirty || update.isPending} className="sm:col-span-2 sm:justify-self-end">
           {t('common.save')}
         </Button>
@@ -481,5 +533,60 @@ function Info({ lead }: { lead: Lead }) {
         <CalendarClock className="size-3.5" /> {lead.archived ? 'Archived' : ''}
       </p>
     </div>
+  );
+}
+
+function copyPhone(phone: string) {
+  const text = formatPhone(phone);
+  navigator.clipboard
+    ?.writeText(phone)
+    .then(() => toast.success(`Numéro copié : ${text}`))
+    .catch(() => toast.error('Copie impossible'));
+}
+
+/** Quick edit of the important facts shown at the top of the card. */
+function InfoDialog({ lead, onClose }: { lead: Lead; onClose: () => void }) {
+  const update = useUpdateLead();
+  const [name, setName] = useState(lead.full_name);
+  const [city, setCity] = useState(lead.city);
+  const [surface, setSurface] = useState(lead.surface ? String(lead.surface) : '');
+  const [service, setService] = useState(lead.service_interest);
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogTitle>Infos client</DialogTitle>
+        <form
+          className="mt-3 grid grid-cols-2 gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            update.mutate(
+              { code: lead.code, patch: { full_name: name.trim(), city: city.trim(), surface: Number(surface.replace(',', '.')) || 0, service_interest: service.trim() } },
+              { onSuccess: () => { toast.success('Enregistré'); onClose(); } },
+            );
+          }}
+        >
+          <div className="col-span-2 flex flex-col gap-1.5">
+            <Label htmlFor="ii-name">Nom</Label>
+            <Input id="ii-name" autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={120} />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="ii-city">Ville</Label>
+            <Input id="ii-city" value={city} onChange={(e) => setCity(e.target.value)} maxLength={80} />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="ii-surface">Surface (m²)</Label>
+            <Input id="ii-surface" inputMode="decimal" value={surface} onChange={(e) => setSurface(e.target.value)} />
+          </div>
+          <div className="col-span-2 flex flex-col gap-1.5">
+            <Label htmlFor="ii-service">Besoin / produit</Label>
+            <Input id="ii-service" value={service} onChange={(e) => setService(e.target.value)} maxLength={200} />
+          </div>
+          <div className="col-span-2 flex justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={onClose}>Annuler</Button>
+            <Button type="submit" disabled={update.isPending}>Enregistrer</Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

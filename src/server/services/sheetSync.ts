@@ -124,7 +124,7 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
       campaign: '', utm_source: '', utm_medium: '', utm_campaign: '', utm_content: '', utm_term: '', ad_name: '', fbclid: '', fbp: '', fbc: '',
       landing_page: '', referrer: '', attribution: 'manual', stage: 'new', last_outcome: '', last_note: '', call_attempts: 0, last_call_at: '',
       next_followup_at: '', assigned_to: admin.id, deal_value: 0, lost_reason: '', first_message_at: '', last_inbound_at: '', last_outbound_at: '',
-      unread: 0, returned_lead: false, archived: false, created_at: now, updated_at: now, ctwa_clid: '', ...fields,
+      unread: 0, returned_lead: false, archived: false, created_at: now, updated_at: now, ctwa_clid: '', surface: 0, ...fields,
     } as Lead;
     b.append('leads', lead as never);
     b.append('activity_log', { id: newId('a_'), lead_code: lead.code, user_id: admin.id, kind: 'lead_created', data: { source: 'sheet-sync' }, created_at: lead.created_at });

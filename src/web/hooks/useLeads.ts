@@ -15,7 +15,7 @@ export function useLeads() {
   });
 }
 
-export type LeadPatch = Partial<Pick<Lead, 'full_name' | 'email' | 'city' | 'service_interest' | 'campaign' | 'stage' | 'assigned_to' | 'deal_value' | 'lost_reason' | 'archived'>>;
+export type LeadPatch = Partial<Pick<Lead, 'full_name' | 'email' | 'city' | 'service_interest' | 'campaign' | 'stage' | 'assigned_to' | 'deal_value' | 'lost_reason' | 'archived' | 'surface'>>;
 
 /** Optimistic lead update (board + drawer caches), rolled back on error. */
 export function useUpdateLead() {
