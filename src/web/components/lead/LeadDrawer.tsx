@@ -140,6 +140,9 @@ function Header({ detail, onClose, onChat }: { detail: LeadDetail; onClose: () =
             <button onClick={() => setInfoOpen(true)} className={cn('truncate text-start hover:underline', !l.full_name && 'text-muted-foreground')} title="Modifier">
               {l.full_name || 'Inconnu'}
             </button>
+            <button onClick={() => setInfoOpen(true)} className="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Modifier le nom" title="Modifier le nom">
+              <Pencil className="size-4" />
+            </button>
             {!l.full_name && <Badge variant="warning">Nom à demander</Badge>}
             {l.returned_lead && (
               <Badge variant="warning">
