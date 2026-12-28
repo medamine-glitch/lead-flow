@@ -1,4 +1,5 @@
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { PhoneCall } from 'lucide-react';
 import type { LeadCard } from '@shared/types';
 
 const QuickLogDialog = lazy(() => import('./QuickLogDialog'));
@@ -33,6 +34,8 @@ export function QuickLogProvider({ children }: { children: React.ReactNode }) {
     const p = readPending();
     return p ? { lead: p.lead, startedAt: p.at } : null;
   });
+  // a call started but its result not saved yet (window closed with "Retour"): a bar stays until it is done
+  const [pending, setPending] = useState<Pending | null>(() => readPending());
   const openQuickLog = useCallback<Ctx['openQuickLog']>((l) => setState((s) => (s?.startedAt ? s : { lead: l })), []);
   const startCall = useCallback<Ctx['startCall']>((l) => {
     const at = Date.now();
@@ -42,10 +45,15 @@ export function QuickLogProvider({ children }: { children: React.ReactNode }) {
       /* private mode: still required while the page is open */
     }
     setState({ lead: l, startedAt: at });
+    setPending({ lead: l, at });
   }, []);
   // another tab logged it: drop the lock here too
   useEffect(() => {
-    const onStorage = (e: StorageEvent) => e.key === PENDING_KEY && !e.newValue && setState((s) => (s?.startedAt ? null : s));
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== PENDING_KEY || e.newValue) return;
+      setState((s) => (s?.startedAt ? null : s));
+      setPending(null);
+    };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, []);
@@ -56,12 +64,22 @@ export function QuickLogProvider({ children }: { children: React.ReactNode }) {
       /* ignore */
     }
     setState(null);
+    setPending(null);
   }, []);
+  const back = useCallback(() => setState(null), []);
   const value = useMemo(() => ({ openQuickLog, startCall }), [openQuickLog, startCall]);
   return (
     <QuickLogCtx.Provider value={value}>
       {children}
-      <Suspense fallback={null}>{state && <QuickLogDialog key={state.lead.code + (state.startedAt ?? '')} lead={state.lead} startedAt={state.startedAt} onClose={close} />}</Suspense>
+      {pending && !state && (
+        <div className="fixed inset-x-3 bottom-20 z-40 mx-auto flex max-w-lg items-center gap-2 rounded-2xl border border-amber-300 bg-amber-50 p-2 ps-3 text-sm text-amber-950 shadow-lg dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100 sm:bottom-4">
+          <PhoneCall className="size-4 shrink-0" />
+          <span className="min-w-0 flex-1 truncate">Appel non noté : {pending.lead.full_name || pending.lead.phone_e164}</span>
+          <button className="rounded-xl bg-primary px-3 py-1.5 font-medium text-primary-foreground" onClick={() => setState({ lead: pending.lead, startedAt: pending.at })}>Noter</button>
+          <button className="rounded-xl px-2 py-1.5 text-xs underline" onClick={close}>Pas appelé</button>
+        </div>
+      )}
+      <Suspense fallback={null}>{state && <QuickLogDialog key={state.lead.code + (state.startedAt ?? '')} lead={state.lead} startedAt={state.startedAt} onClose={close} onBack={back} />}</Suspense>
     </QuickLogCtx.Provider>
   );
 }

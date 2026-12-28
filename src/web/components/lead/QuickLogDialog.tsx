@@ -27,8 +27,9 @@ const PRESETS: { label: string; ms: number | 'tomorrow' | null }[] = [
 
 /** A tap on "Appeler" that is cancelled within this time counts as a mistake (no result needed). */
 const MISTAKE_MS = 20_000;
+const NAME_REQUIRED = new Set(['interested', 'thinking', 'price_too_high', 'didnt_like_service', 'became_client']);
 
-export default function QuickLogDialog({ lead, onClose, startedAt }: { lead: MiniLead; onClose: () => void; startedAt?: number }) {
+export default function QuickLogDialog({ lead, onClose, onBack, startedAt }: { lead: MiniLead; onClose: () => void; onBack?: () => void; startedAt?: number }) {
   const required = !!startedAt;
   const [canSkip, setCanSkip] = useState(() => !!startedAt && Date.now() - startedAt < MISTAKE_MS);
   useEffect(() => {
@@ -52,7 +53,8 @@ export default function QuickLogDialog({ lead, onClose, startedAt }: { lead: Min
   const [name, setName] = useState('');
   const [city, setCity] = useState('');
   const [surface, setSurface] = useState('');
-  const reachedClient = !!outcome && !['no_answer', 'wrong_number'].includes(outcome);
+  // the name is required only when the client really talked (interested, thinking, price…); optional otherwise
+  const reachedClient = !!outcome && NAME_REQUIRED.has(outcome);
   const nameMissing = askName && reachedClient && !name.trim();
 
   const plan = useMemo(
@@ -125,8 +127,8 @@ export default function QuickLogDialog({ lead, onClose, startedAt }: { lead: Min
 
   const [calcOpen, setCalcOpen] = useState(false);
   return (
-    <Dialog open onOpenChange={(o) => !o && !required && onClose()}>
-      <DialogContent hideClose={required} onEscapeKeyDown={(e) => required && e.preventDefault()} onPointerDownOutside={(e) => required && e.preventDefault()} onInteractOutside={(e) => required && e.preventDefault()}>
+    <Dialog open onOpenChange={(o) => !o && (required ? onBack?.() : onClose())}>
+      <DialogContent onPointerDownOutside={(e) => required && e.preventDefault()} onInteractOutside={(e) => required && e.preventDefault()}>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <PhoneCall className="size-5 text-primary" /> {t('call.title')}
@@ -174,10 +176,10 @@ export default function QuickLogDialog({ lead, onClose, startedAt }: { lead: Min
             </div>
           </fieldset>
 
-          {askName && reachedClient && (
+          {askName && !!outcome && !['no_answer', 'wrong_number'].includes(outcome) && (
             <div className="grid grid-cols-2 gap-2 rounded-2xl border border-primary/30 bg-accent/40 p-3">
-              <p className="col-span-2 text-sm font-medium">Qui était-ce ? Le nom est obligatoire.</p>
-              <Input className="col-span-2" value={name} onChange={(e) => setName(e.target.value)} placeholder="Nom du client *" maxLength={120} aria-label="Nom du client" autoFocus />
+              <p className="col-span-2 text-sm font-medium">{reachedClient ? 'Qui était-ce ? Le nom est obligatoire.' : 'Nom du client (si vous le connaissez)'}</p>
+              <Input className="col-span-2" value={name} onChange={(e) => setName(e.target.value)} placeholder={reachedClient ? 'Nom du client *' : 'Nom du client'} maxLength={120} aria-label="Nom du client" autoFocus={reachedClient} />
               <Input value={city} onChange={(e) => setCity(e.target.value)} placeholder="Ville" maxLength={80} aria-label="Ville" />
               <Input value={surface} onChange={(e) => setSurface(e.target.value)} placeholder="Surface (m²)" inputMode="decimal" aria-label="Surface en m²" />
             </div>
@@ -269,11 +271,16 @@ export default function QuickLogDialog({ lead, onClose, startedAt }: { lead: Min
                 {t('common.cancel')}
               </Button>
             ) : (
-              canSkip && (
-                <Button type="button" variant="ghost" onClick={onClose}>
-                  Pas composé (erreur)
+              <>
+                {canSkip && (
+                  <Button type="button" variant="ghost" onClick={onClose}>
+                    Pas composé (erreur)
+                  </Button>
+                )}
+                <Button type="button" variant="ghost" onClick={() => onBack?.()}>
+                  Retour
                 </Button>
-              )
+              </>
             )}
             <Button type="submit" size="lg" disabled={!outcome || nameMissing || save.isPending || (plan?.confirmLost && !lostReason)} variant={plan?.confirmLost ? 'destructive' : 'default'}>
               {plan?.confirmLost ? `${t('call.save')} · ${t('call.markLost')}` : t('call.save')}
