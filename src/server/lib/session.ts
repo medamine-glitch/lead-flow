@@ -6,7 +6,9 @@ import type { SessionUser } from '../env';
 import { b64urlDecode, b64urlEncode, hmacSha256, timingSafeEqual } from './crypto';
 
 export const SESSION_COOKIE = 'lf_session';
-export const SESSION_TTL_SECONDS = 60 * 60 * 24 * 14; // 14 days
+export const SESSION_TTL_SECONDS = 60 * 60 * 24 * 60; // 60 days, renewed while the app is used (see requireAuth)
+/** A session older than this gets a fresh cookie on the next request (sliding expiry). */
+export const SESSION_RENEW_AFTER_SECONDS = 60 * 60 * 24;
 
 /** Staff session, or a reseller's portal session (role 'reseller', id = resellers.id). */
 export type AnySession = Omit<SessionUser, 'role'> & { role: SessionUser['role'] | 'reseller' };
@@ -22,7 +24,7 @@ export async function signSession(user: AnySession, secret: string, now = Date.n
   return `${body}.${sig}`;
 }
 
-export async function verifySession(token: string | undefined, secret: string, now = Date.now()): Promise<AnySession | null> {
+export async function verifySession(token: string | undefined, secret: string, now = Date.now()): Promise<(AnySession & { exp: number }) | null> {
   if (!token) return null;
   const [body, sig] = token.split('.');
   if (!body || !sig) return null;
@@ -31,7 +33,7 @@ export async function verifySession(token: string | undefined, secret: string, n
   try {
     const p = JSON.parse(new TextDecoder().decode(b64urlDecode(body))) as Payload;
     if (!p.exp || p.exp * 1000 < now) return null;
-    return { id: p.id, role: p.role, name: p.name, email: p.email, sv: p.sv };
+    return { id: p.id, role: p.role, name: p.name, email: p.email, sv: p.sv, exp: p.exp };
   } catch {
     return null;
   }

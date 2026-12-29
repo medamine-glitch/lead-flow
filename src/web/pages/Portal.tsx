@@ -13,6 +13,7 @@ import { Input, Textarea } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/misc';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { api, ApiError } from '@/lib/api';
+import { clearPersisted } from '@/lib/persist';
 import { cn } from '@/lib/utils';
 
 export interface PortalMe {
@@ -56,6 +57,7 @@ export default function Portal({ me }: { me: PortalMe }) {
 
   const logout = async () => {
     await api('/auth/logout', { method: 'POST' }).catch(() => {});
+    clearPersisted();
     qc.clear();
     navigate('/login', { replace: true });
     window.location.reload();

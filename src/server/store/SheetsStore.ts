@@ -15,7 +15,7 @@
 import { TABS, colLetter, columnsOf, keyOf, rowFromValues, toCell, type ColType, type RowOf, type TabName } from '../../shared/tabs';
 import { getAccessToken } from '../google/auth';
 import { SheetsClient, SheetsHttpError, cellData, type Cell } from '../google/sheets';
-import { TAB_TTL_MS, edgeDelete, edgeGet, edgePut, ttlFor, type RawTab } from './cache';
+import { STALE_MAX_MS, TAB_TTL_MS, edgeDelete, edgeGet, edgePut, ttlFor, type RawTab } from './cache';
 import { enqueue, flush } from './retryQueue';
 import type { CommitResult, ReadOpts, Store, WriteOp } from './Store';
 
@@ -57,6 +57,11 @@ export class SheetsStore implements Store {
   private kv: KVNamespace;
   private ttl: number;
   private now: () => number;
+  /**
+   * Set for page loads (GET requests): a tab past its TTL but younger than STALE_MAX_MS is served at once and
+   * refreshed from Sheets in the background (stale-while-revalidate). Writes never use it.
+   */
+  background?: (p: Promise<unknown>) => void;
 
   constructor(opts: SheetsStoreOptions) {
     this.id = opts.spreadsheetId;
@@ -96,6 +101,35 @@ export class SheetsStore implements Store {
 
   /** Ensure snapshots for these tabs are loaded and fresh enough. */
   private async load(tabs: readonly TabName[], fresh: boolean): Promise<void> {
+    const bg = this.background;
+    if (fresh || !bg) return this.loadNow(tabs, fresh);
+    const now = this.now();
+    const stale: TabName[] = [];
+    const blocking: TabName[] = [];
+    for (const t of new Set(tabs)) {
+      const s = snapshots.get(this.k(t));
+      const age = s ? now - s.fetchedAt : Infinity;
+      if (age < this.ttlOf(t)) continue;
+      if (age < STALE_MAX_MS) stale.push(t);
+      else blocking.push(t);
+    }
+    if (blocking.length) {
+      // not in this isolate's memory: a recent copy in the edge cache is good enough, refreshed behind it
+      const hits = await Promise.all(blocking.map((t) => edgeGet(this.id, t, this.now(), STALE_MAX_MS)));
+      for (let i = blocking.length - 1; i >= 0; i--) {
+        const h = hits[i];
+        if (!h) continue;
+        snapshots.set(this.k(blocking[i]), this.build(blocking[i], h));
+        if (this.now() - h.fetchedAt >= this.ttlOf(blocking[i])) stale.push(blocking[i]);
+        blocking.splice(i, 1);
+      }
+    }
+    const refresh = stale.filter((t) => !inflight.has(this.k(t)));
+    if (refresh.length) bg(this.loadNow(refresh, true).catch(() => {}));
+    if (blocking.length) await this.loadNow(blocking, false);
+  }
+
+  private async loadNow(tabs: readonly TabName[], fresh: boolean): Promise<void> {
     const now = this.now();
     let need = [...new Set(tabs)].filter((t) => {
       const s = snapshots.get(this.k(t));

@@ -8,6 +8,7 @@ import { Toaster } from 'sonner';
 import App from './App';
 import { ApiError } from './lib/api';
 import { I18nProvider } from './lib/i18n';
+import { setupPersistence } from './lib/persist';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -20,6 +21,8 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+setupPersistence(queryClient);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

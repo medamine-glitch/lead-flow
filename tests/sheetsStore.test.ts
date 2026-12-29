@@ -41,6 +41,23 @@ describe('SheetsStore', () => {
     expect(fake.requests.reads).toBe(2);
   });
 
+  it('page loads get recent data at once and refresh it in the background', async () => {
+    const { fake, store, advance } = setup();
+    const bg: Promise<unknown>[] = [];
+    store.background = (p) => void bg.push(p);
+    await store.list('leads');
+    expect(fake.requests.reads).toBe(1);
+    advance(60_000); // past the 12 s TTL, younger than 5 min: answered from memory, refreshed behind
+    await store.list('leads');
+    expect(bg).toHaveLength(1);
+    await Promise.all(bg);
+    expect(fake.requests.reads).toBe(2);
+    advance(10 * 60_000); // too old: the request waits for Sheets
+    await store.list('leads');
+    expect(bg).toHaveLength(1);
+    expect(fake.requests.reads).toBe(3);
+  });
+
   it('de-duplicates concurrent loads of the same tab', async () => {
     const { fake, store } = setup();
     await Promise.all([store.list('leads'), store.list('leads'), store.get('leads', 'A')]);

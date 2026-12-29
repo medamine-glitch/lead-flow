@@ -12,6 +12,7 @@ import { useBoot } from '@/hooks/useBoot';
 import { useHotkey } from '@/hooks/useHotkeys';
 import { useTheme } from '@/hooks/useTheme';
 import { api } from '@/lib/api';
+import { clearPersisted } from '@/lib/persist';
 import { useI18n, type Locale, type TKey } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { NotificationBell } from './NotificationBell';
@@ -66,6 +67,7 @@ export function AppShell() {
 
   const logout = async () => {
     await api('/auth/logout', { method: 'POST' }).catch(() => {});
+    clearPersisted();
     qc.clear();
     navigate('/login');
   };

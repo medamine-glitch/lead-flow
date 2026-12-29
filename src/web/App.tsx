@@ -7,7 +7,8 @@ import { useBootQuery } from '@/hooks/useBoot';
 import { configureFormat } from '@/lib/format';
 import { useI18n } from '@/lib/i18n';
 import Login from '@/pages/Login';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
+import { clearPersisted } from '@/lib/persist';
 import type { PortalMe } from '@/pages/Portal';
 
 const Board = lazy(() => import('@/pages/Board'));
@@ -43,9 +44,11 @@ function Protected({ admin, children }: { admin?: boolean; children: React.React
 }
 
 export default function App() {
-  const { data, isLoading, isError } = useBootQuery();
+  const { data, isLoading, isError, error, refetch, isFetching } = useBootQuery();
+  // only a 401 means "logged out"; any other failure (slow Google Sheets, network) keeps the user in the app
+  const unauth = isError && error instanceof ApiError && error.status === 401;
   // not a team member: maybe a reseller logged in to their portal
-  const portal = useQuery({ queryKey: ['portal'], queryFn: () => api<PortalMe>('/portal/me'), enabled: isError, retry: false, staleTime: 5 * 60_000 });
+  const portal = useQuery({ queryKey: ['portal'], queryFn: () => api<PortalMe>('/portal/me'), enabled: unauth, retry: false, staleTime: 5 * 60_000 });
   const { locale } = useI18n();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -55,7 +58,12 @@ export default function App() {
   }, [data, locale]);
 
   useEffect(() => {
+    if (unauth) clearPersisted();
+  }, [unauth]);
+
+  useEffect(() => {
     const onUnauth = () => {
+      clearPersisted();
       qc.setQueryData(['me'], null);
       navigate('/login');
     };
@@ -63,7 +71,7 @@ export default function App() {
     return () => window.removeEventListener('lf:unauthorized', onUnauth);
   }, [navigate, qc]);
 
-  if (isLoading || (isError && portal.isLoading)) {
+  if (isLoading || (unauth && portal.isLoading)) {
     return (
       <div className="flex min-h-dvh items-center justify-center">
         <img src="/icons/icon.svg" alt="" className="size-12 animate-pulse rounded-2xl" />
@@ -71,7 +79,19 @@ export default function App() {
     );
   }
 
-  if (isError && portal.data) {
+  if (!data && isError && !unauth) {
+    return (
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-3 p-6 text-center">
+        <img src="/icons/icon.svg" alt="" className="size-12 rounded-2xl" />
+        <p className="text-sm text-muted-foreground">Connexion lente au serveur. Vos données arrivent…</p>
+        <button type="button" className="rounded-lg border px-4 py-2 text-sm font-medium" disabled={isFetching} onClick={() => refetch()}>
+          {isFetching ? 'Chargement…' : 'Réessayer'}
+        </button>
+      </div>
+    );
+  }
+
+  if (unauth && portal.data) {
     return (
       <Suspense fallback={<PageFallback />}>
         <Routes>
@@ -81,7 +101,7 @@ export default function App() {
     );
   }
 
-  const authed = !!data && !isError;
+  const authed = !!data && !unauth;
   if (!authed) {
     return (
       <Routes>

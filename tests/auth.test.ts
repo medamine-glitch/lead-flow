@@ -23,7 +23,8 @@ describe('session cookie', () => {
     expect(await verifySession(t, 'other')).toBeNull();
     const [body, sig] = t.split('.');
     expect(await verifySession(body.slice(0, -2) + 'AA.' + sig, 'secret')).toBeNull();
-    expect(await verifySession(t, 'secret', Date.now() + 15 * 86_400_000)).toBeNull();
+    expect((await verifySession(t, 'secret', Date.now() + 59 * 86_400_000))?.id).toBe('u1');
+    expect(await verifySession(t, 'secret', Date.now() + 61 * 86_400_000)).toBeNull();
   });
 });
 
@@ -44,6 +45,20 @@ describe('auth routes', () => {
     const body = (await me.json()) as { user: { role: string }; stages: unknown[] };
     expect(body.user.role).toBe('admin');
     expect(body.stages.length).toBe(5);
+  });
+
+  it('renews the session cookie of someone who keeps using the app', async () => {
+    const app = createApp();
+    const env = testEnv();
+    const cookie = await login(app, env, 'admin@demo.local', 'admin1234');
+    // a fresh cookie is not re-sent on every request
+    expect((await app.request('/api/auth/me', authed(cookie), env)).headers.get('set-cookie')).toBeNull();
+    // a 3-day-old session gets a new 60-day cookie
+    const s = (await verifySession(cookie.split('=')[1], env.SESSION_SECRET))!;
+    const old = await signSession({ id: s.id, role: s.role, name: s.name, email: s.email, sv: s.sv }, env.SESSION_SECRET, Date.now() - 3 * 86_400_000);
+    const res = await app.request('/api/auth/me', authed(`lf_session=${old}`), env);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('set-cookie')).toMatch(/lf_session=.+Max-Age=5184000/);
   });
 
   it('requires a session', async () => {

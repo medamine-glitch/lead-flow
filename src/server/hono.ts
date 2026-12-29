@@ -4,7 +4,7 @@ import type { AppCtx } from './context';
 import type { RowOf } from '../shared/tabs';
 import type { Env, SessionUser } from './env';
 import { HttpError, forbidden } from './lib/http';
-import { SESSION_COOKIE, verifySession } from './lib/session';
+import { SESSION_COOKIE, SESSION_RENEW_AFTER_SECONDS, SESSION_TTL_SECONDS, sessionCookie, signSession, verifySession } from './lib/session';
 
 export type HonoEnv = { Bindings: Env; Variables: { user: SessionUser; app: AppCtx; reseller: RowOf<'resellers'> } };
 export type C = Context<HonoEnv>;
@@ -21,7 +21,13 @@ export const requireAuth: MiddlewareHandler<HonoEnv> = async (c, next) => {
   if (!session || session.role === 'reseller') throw new HttpError(401, 'unauthenticated');
   const u = await c.var.app.store.get('users', session.id);
   if (!u || !u.active || u.session_version !== session.sv) throw new HttpError(401, 'session expired');
-  c.set('user', { ...session, role: u.role as SessionUser['role'], name: u.name });
+  const { exp, ...user } = session;
+  c.set('user', { ...user, role: u.role as SessionUser['role'], name: u.name });
+  // sliding expiry: a staff member who uses the app stays logged in (cookie renewed at most once a day)
+  if (exp - Date.now() / 1000 < SESSION_TTL_SECONDS - SESSION_RENEW_AFTER_SECONDS) {
+    const token = await signSession({ id: u.id, role: u.role as SessionUser['role'], name: u.name, email: u.email, sv: u.session_version }, c.env.SESSION_SECRET);
+    c.header('Set-Cookie', sessionCookie(token, isHttps(c)));
+  }
   // CSRF: mutating requests must carry the custom header (cross-site forms cannot set it)
   if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && c.req.header('x-lf') !== '1') throw forbidden('missing x-lf header');
   await next();

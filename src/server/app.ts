@@ -17,6 +17,7 @@ import { publicRoutes } from './routes/public';
 import { portalRoutes, resellerRoutes } from './routes/resellers';
 import { chatRoutes, webhookRoutes } from './routes/whatsapp';
 import { getStore } from './store';
+import { SheetsStore } from './store/SheetsStore';
 
 export function createApp() {
   const app = new Hono<HonoEnv>().basePath('/api');
@@ -31,6 +32,8 @@ export function createApp() {
     } catch {
       waitUntil = (p) => void p.catch(() => {});
     }
+    // page loads: serve recent cached data at once and refresh it from Sheets after the response
+    if (store instanceof SheetsStore && (c.req.method === 'GET' || c.req.method === 'HEAD')) store.background = waitUntil;
     c.set('app', { env: c.env, store, now: () => new Date(), waitUntil });
     await next();
   });
