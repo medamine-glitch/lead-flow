@@ -118,22 +118,49 @@ export interface WhatsappCheck {
   /** WhatsApp Business account that really owns the phone number (found from the token), when the saved one differs. */
   wabaId?: string;
   wabaSaved?: string;
+  /** What Meta said while looking for the account (shown when the account isn't found). */
+  wabaLog?: string[];
 }
 
 /** WhatsApp Business account ids the token can manage (from Meta's debug_token), and the one owning our number. */
-async function findWaba(env: Env): Promise<{ ids: string[]; owner: string }> {
+async function findWaba(env: Env): Promise<{ ids: string[]; owner: string; log: string[] }> {
   const t = waToken(env);
-  const dbg = await call<{ data?: { granular_scopes?: { scope: string; target_ids?: string[] }[] } }>(env, `/debug_token?input_token=${encodeURIComponent(t)}`);
-  const ids = [...new Set((dbg.data?.granular_scopes ?? []).filter((s) => s.scope.startsWith('whatsapp_business')).flatMap((s) => s.target_ids ?? []))];
+  const log: string[] = [];
+  const found = new Set<string>();
+  try {
+    const dbg = await call<{ data?: { granular_scopes?: { scope: string; target_ids?: string[] }[] } }>(env, `/debug_token?input_token=${encodeURIComponent(t)}`);
+    const scopes = dbg.data?.granular_scopes ?? [];
+    log.push(`token: ${scopes.map((s) => `${s.scope}${s.target_ids?.length ? `[${s.target_ids.join(',')}]` : ''}`).join(' ') || 'aucun scope'}`);
+    for (const s of scopes) if (s.scope.startsWith('whatsapp_business')) for (const id of s.target_ids ?? []) found.add(id);
+  } catch (e) {
+    log.push(`debug_token: ${(e as Error).message.slice(0, 120)}`);
+  }
+  try {
+    const biz = await call<{ data: { id: string; name: string }[] }>(env, '/me/businesses?fields=id,name');
+    for (const b of biz.data) {
+      for (const kind of ['owned_whatsapp_business_accounts', 'client_whatsapp_business_accounts']) {
+        try {
+          const w = await call<{ data: { id: string; name?: string }[] }>(env, `/${b.id}/${kind}?fields=id,name`);
+          for (const a of w.data) found.add(a.id);
+          if (w.data.length) log.push(`${b.name}: ${w.data.map((a) => `${a.name ?? ''} ${a.id}`).join(', ')}`);
+        } catch (e) {
+          log.push(`${b.name} ${kind}: ${(e as Error).message.slice(0, 100)}`);
+        }
+      }
+    }
+  } catch (e) {
+    log.push(`me/businesses: ${(e as Error).message.slice(0, 120)}`);
+  }
+  const ids = [...found];
   for (const id of ids) {
     try {
       const nums = await call<{ data: { id: string }[] }>(env, `/${id}/phone_numbers?fields=id`);
-      if (nums.data.some((n) => n.id === env.WHATSAPP_PHONE_NUMBER_ID)) return { ids, owner: id };
+      if (nums.data.some((n) => n.id === env.WHATSAPP_PHONE_NUMBER_ID)) return { ids, owner: id, log };
     } catch {
       /* not readable: try the next one */
     }
   }
-  return { ids, owner: '' };
+  return { ids, owner: '', log };
 }
 
 /** Admin check: can the token reach the phone number, is the WhatsApp account subscribed to the app (subscribes it
@@ -158,9 +185,9 @@ export async function whatsappCheck(env: Env): Promise<WhatsappCheck> {
       r.wabaId = found.owner;
       r.wabaSaved = waba;
       waba = found.owner;
-    } else if (!found.owner && found.ids.length) r.wabaId = `? (${found.ids.join(', ')})`;
-  } catch {
-    /* keep the saved id */
+    } else if (!found.owner) r.wabaLog = found.log;
+  } catch (e) {
+    r.wabaLog = [(e as Error).message];
   }
   if (waba) {
     const path = `/${waba}/subscribed_apps`;

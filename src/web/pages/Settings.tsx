@@ -406,11 +406,12 @@ function Integrations({ data }: { data: SettingsData }) {
             variant="outline"
             className="mt-1 self-start"
             onClick={() =>
-              api<{ ok: boolean; number?: string; name?: string; quality?: string; status?: string; error?: string; subscribed?: string[]; subscribedNow?: boolean; subscribeError?: string; wabaId?: string; wabaSaved?: string; lastHook?: { at: string; signature: boolean } | null }>('/settings/whatsapp-test', { method: 'POST' }).then((r) => {
+              api<{ ok: boolean; number?: string; name?: string; quality?: string; status?: string; error?: string; subscribed?: string[]; subscribedNow?: boolean; subscribeError?: string; wabaId?: string; wabaSaved?: string; wabaLog?: string[]; lastHook?: { at: string; signature: boolean } | null }>('/settings/whatsapp-test', { method: 'POST' }).then((r) => {
                 const hook = r.lastHook ? `Dernier message reçu de Meta: ${new Date(r.lastHook.at).toLocaleString()}${r.lastHook.signature ? '' : ' (signature refusée: vérifier WHATSAPP_APP_SECRET)'}` : 'Aucun message reçu de Meta pour l’instant';
                 const sub = r.subscribeError ? `Abonnement webhook: erreur ${r.subscribeError}` : r.subscribedNow ? 'Abonnement webhook: activé maintenant ✓' : r.subscribed ? `Abonné: ${r.subscribed.join(', ') || 'aucune app'}` : '';
-                const waba = r.wabaId ? `Vrai ID du compte WhatsApp: ${r.wabaId} (enregistré: ${r.wabaSaved || 'aucun'})` : '';
+                const waba = r.wabaId ? `Vrai ID du compte WhatsApp: ${r.wabaId} (enregistré: ${r.wabaSaved || 'aucun'})` : r.wabaLog?.length ? `Recherche du compte: ${r.wabaLog.join(' | ')}` : '';
                 const desc = [waba, sub, hook].filter(Boolean).join(' · ');
+                console.info('whatsapp-test', r);
                 if (r.ok) toast.success(`WhatsApp OK: ${r.number} · ${r.name}${r.quality ? ` · qualité ${r.quality}` : ''}`, { description: desc, duration: 20000 });
                 else toast.error(`WhatsApp: ${r.error}`, { description: hook, duration: 20000 });
               })

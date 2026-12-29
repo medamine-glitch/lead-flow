@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import type { Outcome, PublicUser, ReminderRules, Stage, WorkingHours } from '@shared/types';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 
 export interface Boot {
   user: PublicUser;
@@ -24,7 +24,10 @@ export function useBootQuery() {
     queryKey: ['me'],
     queryFn: () => api<Boot>('/auth/me'),
     staleTime: 5 * 60_000,
-    retry: false,
+    // a 401 means logged out; any other failure (Sheets/Google slow for a moment) is retried instead of
+    // sending the user back to the login page
+    retry: (n, e) => n < 3 && !(e instanceof ApiError && e.status === 401),
+    retryDelay: (n) => 800 * 2 ** n,
   });
 }
 
