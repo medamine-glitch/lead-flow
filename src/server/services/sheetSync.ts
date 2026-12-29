@@ -187,7 +187,9 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
     for (let i = 1; i < rows.length; i++) {
       const r = rows[i];
       const name = cell(r, C.name), raw = cell(r, C.phone);
-      if (!name && !raw) continue;
+      // no name and no phone: still an order when it has a date and a quantity or a price (showroom sales);
+      // separator / total rows have no date
+      if (!name && !raw && !(cell(r, C.date) && (cell(r, C.qty) || cell(r, C.finalPrice) || cell(r, C.total)))) continue;
       const lineNo = i + 1;
       // identity of an order: date + phone + REF (+ #n for identical rows); prices may be corrected later
       let key = `o|${cell(r, C.date)}|${raw.replace(/\D/g, '')}|${cell(r, C.ref)}`;
@@ -217,7 +219,7 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
       const ttc = num(r, C.tva) > 0; // the tva column holds the TVA amount (empty or 0 = no TVA)
       const amount = price + advance;
       const ref = cell(r, C.ref);
-      const who = `${ref || 'sans ref'} - ${name || raw} (ligne ${lineNo})`;
+      const who = `${ref || 'sans ref'} - ${name || raw || 'sans nom'} (ligne ${lineNo})`;
 
       // money of this order
       let payAmount = 0;
@@ -274,7 +276,7 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
         let lead = phone ? leadByPhone.get(phone) : undefined;
         if (!lead) {
           lead = createLead({
-            full_name: name || raw || 'Client', phone_e164: phone, phone_raw: raw, city: cell(r, C.city), service_interest: 'Dalles / revetement',
+            full_name: name || raw || `Client sans nom${cell(r, C.city) ? ' - ' + cell(r, C.city) : ''}`, phone_e164: phone, phone_raw: raw, city: cell(r, C.city), service_interest: 'Dalles / revetement',
             stage: isWon ? 'won' : 'follow_up', last_outcome: isWon ? 'became_client' : '', created_at: at, updated_at: at,
           });
           stats.leadsNew++;

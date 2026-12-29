@@ -214,3 +214,21 @@ describe('orders already paid by the supplier (black rows, REF regler) and retur
     expect(exp.map((e) => [e.category, e.amount])).toEqual([['delivery', 25]]);
   });
 });
+
+describe('orders without name or phone', () => {
+  const OH = ['DATE', 'NOM DU CLIENT', 'NUMERO DE TELEPHONE', 'VILLE', 'QUANTITÉ PAR DALLE', 'Prix final', 'STATUT COMMANDE', 'REF'];
+  it('imports a dated row with a quantity (showroom sale) but not separator / total rows', async () => {
+    const store = await setup();
+    const rows = [
+      OH,
+      ['21/12/2026', '', '', 'casablanca', '60', '1520', 'Confirmer', ''],
+      ['', '', '', '', '3273', '', '', 'REGLEER'],
+      ['', '', '', '', '', '3502 dh', '', ''],
+    ];
+    await syncSheets({ store, ordersClient: fakeClient(rows), ordersTab: 'Feuille 1', landingClient: null, landingTab: '', state: { orders: {}, landing: {} }, now: new Date('2026-12-29T10:00:00Z') });
+    const deals = await store.list('deals');
+    expect(deals).toHaveLength(1);
+    expect((deals[0].items as { tiles: number }).tiles).toBe(60);
+    expect((await store.get('leads', deals[0].lead_code))!.full_name).toBe('Client sans nom - casablanca');
+  });
+});
