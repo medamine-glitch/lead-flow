@@ -61,6 +61,29 @@ export default function App() {
     if (unauth) clearPersisted();
   }, [unauth]);
 
+  // once signed in, download the other pages' code in the background so the first click on a page is instant
+  const role = data && !unauth ? data.user.role : null;
+  useEffect(() => {
+    if (!role) return;
+    const id = setTimeout(() => {
+      const pages = [
+        () => import('@/pages/Board'), () => import('@/pages/ListView'), () => import('@/pages/Today'), () => import('@/pages/Chats'),
+        () => import('@/pages/Orders'),
+      ];
+      if (role === 'admin') {
+        pages.push(
+          () => import('@/pages/Dashboard'), () => import('@/pages/Finance'), () => import('@/pages/Campaigns'), () => import('@/pages/Team'),
+          () => import('@/pages/AgentStats'), () => import('@/pages/Activity'), () => import('@/pages/Settings'), () => import('@/pages/Resellers'),
+          () => import('@/pages/ResellerDetail'),
+        );
+        // settings are not kept on the device between visits (API key): fetch them early
+        qc.prefetchQuery({ queryKey: ['settings'], queryFn: () => api('/settings'), staleTime: 60_000 });
+      }
+      pages.reduce((p, load) => p.then(() => load().then(() => undefined, () => undefined)), Promise.resolve());
+    }, 1500);
+    return () => clearTimeout(id);
+  }, [role, qc]);
+
   useEffect(() => {
     const onUnauth = () => {
       clearPersisted();

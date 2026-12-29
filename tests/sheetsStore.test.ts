@@ -47,12 +47,12 @@ describe('SheetsStore', () => {
     store.background = (p) => void bg.push(p);
     await store.list('leads');
     expect(fake.requests.reads).toBe(1);
-    advance(60_000); // past the 12 s TTL, younger than 5 min: answered from memory, refreshed behind
+    advance(60_000); // past the 12 s TTL, younger than 1 h: answered from memory, refreshed behind
     await store.list('leads');
     expect(bg).toHaveLength(1);
     await Promise.all(bg);
     expect(fake.requests.reads).toBe(2);
-    advance(10 * 60_000); // too old: the request waits for Sheets
+    advance(2 * 60 * 60_000); // too old (over 1 h): the request waits for Sheets
     await store.list('leads');
     expect(bg).toHaveLength(1);
     expect(fake.requests.reads).toBe(3);

@@ -21,7 +21,7 @@ export const TAB_TTL_MS = 12_000;
 export const SLOW_TAB_TTL_MS = 60_000;
 export const SLOW_TABS = new Set(['users', 'settings', 'stages', 'outcomes', 'campaigns', 'push_subs']);
 /** Page loads (GET) may be served a snapshot up to this old while a fresh copy is fetched in the background. */
-export const STALE_MAX_MS = 5 * 60_000;
+export const STALE_MAX_MS = 60 * 60_000;
 
 export function ttlFor(tab: string, base = TAB_TTL_MS): number {
   return SLOW_TABS.has(tab) ? Math.max(base, SLOW_TAB_TTL_MS) : base;
