@@ -55,7 +55,8 @@ export function SupplierSettle() {
   const pending = useMemo(() => (data?.orders ?? []).filter((o) => !o.settlement), [data]);
   const lastSettled = useMemo(() => [...(data?.orders ?? [])].reverse().find((o) => o.settlement), [data]);
   const picked = pending.filter((o) => sel.has(o.deal_id));
-  const sum = (l: SOrder[], k: 'price' | 'cost' | 'profit') => l.reduce((a, o) => a + o[k], 0);
+type Num = 'tiles' | 'plinthes' | 'angles' | 'delivery' | 'price' | 'cost' | 'advance' | 'tva' | 'profit';
+  const sum = (l: SOrder[], k: Num) => Math.round(l.reduce((a, o) => a + (o.returned && k !== 'cost' && k !== 'profit' ? 0 : o[k]), 0) * 100) / 100;
 
   const done = () => {
     qc.invalidateQueries({ queryKey: ['supplier'] });
@@ -94,7 +95,8 @@ export function SupplierSettle() {
   const copy = () => {
     const l = picked.length ? picked : pending;
     const lines = l.map((o) => o.returned ? `${dateOnly(o.date)} ${o.lead_name}: RETOUR (Sapress) = -${n(o.cost)} MAD` : `${dateOnly(o.date)} ${o.lead_name}${o.title && o.title !== 'Commande' ? ` (${o.title})` : ''}: ${n(o.price)} - (${o.tiles}x${n(costs.tile)}${o.plinthes ? ` + ${o.plinthes}x${n(costs.plinthe)}` : ''}${o.angles ? ` + ${o.angles}x${n(costs.angle)}` : ''}${o.delivery ? ` + livr ${n(o.delivery)}` : ''})${o.advance ? ` + avance ${n(o.advance)}` : ''}${o.ttc ? ` - 20% TTC (${n(o.tva)})` : ''} = ${n(o.profit)} MAD`);
-    navigator.clipboard.writeText([...lines, `TOTAL: ${n(sum(l, 'profit'))} MAD (${l.length} commandes)`].join('\n'));
+    const tot = `TOTAL (${l.length} commandes): dalles ${n(sum(l, 'tiles'))}, plinthes ${n(sum(l, 'plinthes'))}, coins ${n(sum(l, 'angles'))}, livraison ${n(sum(l, 'delivery'))}, prix final ${n(sum(l, 'price'))}, avance ${n(sum(l, 'advance'))}${sum(l, 'tva') ? `, TVA -${n(sum(l, 'tva'))}` : ''} => PROFIT ${n(sum(l, 'profit'))} MAD`;
+    navigator.clipboard.writeText([...lines, tot].join('\n'));
     toast.success('Détail copié');
   };
 
@@ -195,6 +197,30 @@ export function SupplierSettle() {
                 <tr><td colSpan={13} className="py-6 text-center text-muted-foreground">Aucune commande à régler</td></tr>
               )}
             </tbody>
+            <tfoot className="border-t-2 font-semibold">
+              {(picked.length ? [['Sélection', picked], ['Total non réglé', pending]] as const : [['Total non réglé', pending]] as const).map(([label, l]) => (
+                <tr key={label} className={label === 'Sélection' ? 'bg-emerald-50 dark:bg-emerald-950/30' : ''}>
+                  <td />
+                  <td colSpan={2} className="py-2">{label} <span className="font-normal text-muted-foreground">({l.length} commandes{l.some((o) => o.returned) ? `, dont ${l.filter((o) => o.returned).length} retour` : ''})</span></td>
+                  <td className="text-end">{n(sum(l, 'tiles'))}</td>
+                  <td className="text-end">{n(sum(l, 'plinthes'))}</td>
+                  <td className="text-end">{n(sum(l, 'angles'))}</td>
+                  <td className="text-end">{n(sum(l, 'delivery'))}</td>
+                  <td className="text-end">{n(sum(l, 'price'))}</td>
+                  <td className="text-end">{n(sum(l, 'cost'))}</td>
+                  <td className="text-end">{n(sum(l, 'advance'))}</td>
+                  <td className="text-end text-amber-700">{sum(l, 'tva') ? `−${n(sum(l, 'tva'))}` : ''}</td>
+                  <td className="text-end text-emerald-700">{n(sum(l, 'profit'))}</td>
+                  <td />
+                </tr>
+              ))}
+              <tr>
+                <td />
+                <td colSpan={12} className="pb-1 text-xs font-normal text-muted-foreground">
+                  Les retours ne comptent pas dans les dalles, plinthes, livraison, prix ni avance (seulement −{n(costs.return_fee)} dh chacun). Coût = dalles × {n(costs.tile)} + plinthes × {n(costs.plinthe)} + coins × {n(costs.angle)} + livraison.
+                </td>
+              </tr>
+            </tfoot>
           </table>
         </div>
         <div className="sticky bottom-0 mt-3 flex flex-wrap items-center gap-2 border-t bg-card pt-3">
