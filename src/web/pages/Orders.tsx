@@ -108,7 +108,7 @@ export default function Orders() {
         </Tabs>
       )}
       {edit && <OrderDialog order={edit} onClose={() => setEdit(null)} />}
-      <CalculatorDialog open={calc} onClose={() => setCalc(false)} />
+      <CalculatorDialog open={calc} onClose={() => setCalc(false)} quoteLead={null} />
     </div>
   );
 }

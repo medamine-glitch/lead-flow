@@ -145,7 +145,7 @@ export default function QuickLogDialog({ lead, onClose, onBack, startedAt }: { l
             Appel en cours : choisissez le résultat pour continuer (pas de réponse, rappeler plus tard, intéressé…).
           </p>
         )}
-        <CalculatorDialog open={calcOpen} onClose={() => setCalcOpen(false)} />
+        <CalculatorDialog open={calcOpen} onClose={() => setCalcOpen(false)} quoteLead={{ code: lead.code, full_name: lead.full_name, phone_e164: lead.phone_e164, city: lead.city ?? '' }} />
 
         <form
           onSubmit={(e) => {

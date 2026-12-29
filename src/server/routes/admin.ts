@@ -7,7 +7,7 @@ import { json, publicOrigin, requireAdmin, router } from '../hono';
 import { verifyPassword } from '../lib/crypto';
 import { HttpError, badRequest } from '../lib/http';
 import { publicApiKey } from '../lib/publicKey';
-import { whatsappConfigured } from '../lib/whatsappApi';
+import { whatsappCheck, whatsappConfigured } from '../lib/whatsappApi';
 import { Batch } from '../store/Store';
 import { capiConfigured, sendCapi } from '../services/capi';
 import { metaAdsConfigured, syncMetaAdSpend } from '../services/metaAds';
@@ -100,6 +100,14 @@ const settingsPatchSchema = z
       points: z.object({ call: z.number().int().min(0).max(1000), reached: z.number().int().min(0).max(1000), followup: z.number().int().min(0).max(1000), new_lead: z.number().int().min(0).max(1000), order: z.number().int().min(0).max(1000), sale: z.number().int().min(0).max(1000), day_bonus: z.number().int().min(0).max(1000) }),
     }),
     reseller_alert_days: z.number().int().min(0).max(365),
+    quote: z.object({
+      company: z.string().max(120), city: z.string().max(80), address: z.string().max(300), legal: z.string().max(300), phones: z.string().max(200),
+      logo: z.string().max(60000).refine((v) => v === '' || /^data:image\/(png|jpeg);base64,/.test(v), 'logo must be a PNG or JPEG'),
+      color: z.string().regex(/^#[0-9a-fA-F]{6}$/), product_desc: z.string().max(1000),
+      price_tile: z.number().min(0).max(1e6), price_m2: z.number().min(0).max(1e6), price_plinthe: z.number().min(0).max(1e6), price_angle: z.number().min(0).max(1e6),
+      delivery_price: z.number().min(0).max(1e6), pose_price_m2: z.number().min(0).max(1e6), tva_rate: z.number().min(0).max(100), footer_note: z.string().max(500),
+    }).partial(),
+    quote_seq: z.number().int().min(0).max(1e7),
   })
   .partial();
 
@@ -143,6 +151,8 @@ settingsRoutes.patch('/', async (c) => {
   }
   return c.json({ settings: await loadSettings(app) });
 });
+
+settingsRoutes.post('/whatsapp-test', async (c) => c.json(await whatsappCheck(c.env)));
 
 settingsRoutes.post('/rotate-key', async (c) => {
   const app = c.var.app;

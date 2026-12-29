@@ -5,6 +5,8 @@
  *   row at the bottom of Feuille 1 (existing rows are never changed); the sheet sync then imports it as usual
  *   (deal, payment, expenses, products) within 5 minutes.
  */
+import { z } from 'zod';
+import { dayKey } from '../../shared/time';
 import { newId } from '../../shared/ids';
 import { orderInputSchema, tilesOf, TILE_COLORS, type OrderInput } from '../../shared/orders';
 import type { RowOf } from '../../shared/tabs';
@@ -14,7 +16,7 @@ import { getAccessToken } from '../google/auth';
 import { cellData, SheetsClient } from '../google/sheets';
 import { badRequest, forbidden, HttpError, notFound } from '../lib/http';
 import { Batch } from '../store/Store';
-import { accessFilter } from './leads';
+import { accessFilter, upsertSetting } from './leads';
 import { notify, type PushJob } from './notify';
 import { sheetIdOf } from './sheetSync';
 
@@ -151,5 +153,34 @@ export async function approveOrder(ctx: AppCtx, user: SessionUser, id: string, c
 
 /** Purchase prices the order form needs (agents cannot read the admin settings). */
 export async function orderConfig(ctx: AppCtx) {
-  return { costs: (await loadSettings(ctx)).product_costs };
+  const s = await loadSettings(ctx);
+  return { costs: s.product_costs, quote: s.quote, nextQuote: (s.quote_seq || 0) + 1 };
+}
+
+const quoteSchema = z.object({
+  lead_code: z.string().max(20).default(''),
+  client: z.string().trim().max(120).default(''),
+  total: z.number().min(0).max(1e9),
+  mode: z.enum(['HT', 'TTC']),
+  summary: z.string().trim().max(300).default(''),
+});
+
+/** Gives the next quote number (N-YEAR) and writes a note on the client's card. */
+export async function issueQuote(ctx: AppCtx, user: SessionUser, raw: unknown): Promise<{ number: string; seq: number }> {
+  const input = quoteSchema.parse(raw);
+  const s = await loadSettings(ctx);
+  const nowIso = ctx.now().toISOString();
+  const seq = (s.quote_seq || 0) + 1;
+  const number = `${seq}-${dayKey(nowIso, s.timezone).slice(0, 4)}`;
+  const lead = input.lead_code ? await ctx.store.get('leads', input.lead_code) : null;
+  if (lead && !(await accessFilter(ctx, user))(lead)) throw forbidden('not your lead');
+  const rows = await ctx.store.list('settings');
+  const b = new Batch(ctx.store);
+  upsertSetting(b, rows.map((r) => r.key), nowIso)('quote_seq', seq);
+  if (lead) {
+    const total = input.total.toLocaleString('fr-FR', { maximumFractionDigits: 2 });
+    b.append('notes', { id: newId('n_'), lead_code: lead.code, user_id: user.id, body: `Devis N° ${number} : ${total} MAD ${input.mode}${input.summary ? ` (${input.summary})` : ''}`, created_at: nowIso });
+  }
+  await b.commit();
+  return { number, seq };
 }

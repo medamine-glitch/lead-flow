@@ -92,8 +92,27 @@ export function parseWebhook(payload: unknown): { messages: InboundMessage[]; st
   return { messages, statuses };
 }
 
+/** WhatsApp token: its own secret, or the Meta system-user token already saved for the ads (same system user). */
+export function waToken(env: Env): string {
+  return env.WHATSAPP_ACCESS_TOKEN || env.META_ADS_TOKEN || '';
+}
+
 export function whatsappConfigured(env: Env): boolean {
-  return !!(env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID);
+  return !!(waToken(env) && env.WHATSAPP_PHONE_NUMBER_ID);
+}
+
+/** Admin check: can the token reach the phone number? Returns Meta's view of the number. */
+export async function whatsappCheck(env: Env): Promise<{ ok: true; number: string; name: string; quality: string; status: string } | { ok: false; error: string }> {
+  if (!whatsappConfigured(env)) return { ok: false, error: 'token or phone number id missing' };
+  try {
+    const d = await call<{ display_phone_number?: string; verified_name?: string; quality_rating?: string; code_verification_status?: string; name_status?: string }>(
+      env,
+      `/${env.WHATSAPP_PHONE_NUMBER_ID}?fields=display_phone_number,verified_name,quality_rating,code_verification_status,name_status`,
+    );
+    return { ok: true, number: d.display_phone_number ?? '', name: d.verified_name ?? '', quality: d.quality_rating ?? '', status: [d.code_verification_status, d.name_status].filter(Boolean).join(' / ') };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
 }
 
 function graph(env: Env): string {
@@ -103,7 +122,7 @@ function graph(env: Env): string {
 async function call<T>(env: Env, path: string, init: RequestInit = {}, fetchFn: typeof fetch = fetch): Promise<T> {
   const res = await fetchFn(`${graph(env)}${path}`, {
     ...init,
-    headers: { authorization: `Bearer ${env.WHATSAPP_ACCESS_TOKEN}`, 'content-type': 'application/json', ...(init.headers ?? {}) },
+    headers: { authorization: `Bearer ${waToken(env)}`, 'content-type': 'application/json', ...(init.headers ?? {}) },
   });
   const data = (await res.json().catch(() => ({}))) as T & { error?: { message?: string; code?: number } };
   if (!res.ok) throw new Error(`whatsapp ${res.status}: ${data.error?.message ?? 'error'}`);
@@ -145,7 +164,7 @@ export interface TemplateInfo {
 let templateCache: { at: number; list: TemplateInfo[] } | null = null;
 
 export async function listTemplates(env: Env): Promise<TemplateInfo[]> {
-  if (!env.WHATSAPP_BUSINESS_ACCOUNT_ID || !env.WHATSAPP_ACCESS_TOKEN) return [];
+  if (!env.WHATSAPP_BUSINESS_ACCOUNT_ID || !waToken(env)) return [];
   if (templateCache && Date.now() - templateCache.at < 10 * 60_000) return templateCache.list;
   const data = await call<{ data: { name: string; language: string; status: string; category: string; components?: { type: string; text?: string }[] }[] }>(
     env,
@@ -164,7 +183,7 @@ export async function listTemplates(env: Env): Promise<TemplateInfo[]> {
 /** Fetch media bytes on demand (never stored in Sheets). Two Graph calls: media URL, then binary. */
 export async function fetchMedia(env: Env, mediaId: string): Promise<Response> {
   const meta = await call<{ url: string; mime_type: string }>(env, `/${mediaId}`);
-  const bin = await fetch(meta.url, { headers: { authorization: `Bearer ${env.WHATSAPP_ACCESS_TOKEN}` } });
+  const bin = await fetch(meta.url, { headers: { authorization: `Bearer ${waToken(env)}` } });
   if (!bin.ok) throw new Error(`media ${bin.status}`);
   return new Response(bin.body, { headers: { 'content-type': meta.mime_type || 'application/octet-stream', 'cache-control': 'private, max-age=86400' } });
 }

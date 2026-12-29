@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Copy, Download, ExternalLink, RefreshCw, XCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { DEFAULT_GOALS, type GoalSettings, type Outcome, type Settings as S, type Stage } from '@shared/types';
+import { DEFAULT_GOALS, DEFAULT_QUOTE, type GoalSettings, type Outcome, type QuoteSettings, type Settings as S, type Stage } from '@shared/types';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input, Label, Select, Textarea } from '@/components/ui/input';
@@ -58,6 +58,7 @@ export default function Settings() {
           <TabsTrigger value="general">{t('settings.general')}</TabsTrigger>
           <TabsTrigger value="reminders">{t('settings.reminders')}</TabsTrigger>
           <TabsTrigger value="goals">Objectifs</TabsTrigger>
+          <TabsTrigger value="quote">Devis</TabsTrigger>
           <TabsTrigger value="stages">{t('settings.stages')}</TabsTrigger>
           <TabsTrigger value="outcomes">{t('settings.outcomes')}</TabsTrigger>
           <TabsTrigger value="integrations">{t('settings.integrations')}</TabsTrigger>
@@ -67,6 +68,7 @@ export default function Settings() {
         <TabsContent value="general"><General data={data} /></TabsContent>
         <TabsContent value="reminders"><ReminderRules data={data} /></TabsContent>
         <TabsContent value="goals"><GoalsEditor data={data} /></TabsContent>
+        <TabsContent value="quote"><QuoteEditor data={data} /></TabsContent>
         <TabsContent value="stages"><StagesEditor stages={data.stages} /></TabsContent>
         <TabsContent value="outcomes"><OutcomesEditor outcomes={data.outcomes} /></TabsContent>
         <TabsContent value="integrations"><Integrations data={data} /></TabsContent>
@@ -256,6 +258,112 @@ function OutcomesEditor({ outcomes }: { outcomes: Outcome[] }) {
   );
 }
 
+/** Shrinks an uploaded logo so it fits in one settings cell (max ~45 KB as text). */
+async function logoDataUrl(file: File): Promise<string> {
+  const img = await createImageBitmap(file);
+  for (const max of [420, 320, 240, 180]) {
+    const k = Math.min(1, max / Math.max(img.width, img.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(img.width * k);
+    canvas.height = Math.round(img.height * k);
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const url = canvas.toDataURL('image/jpeg', 0.85);
+    if (url.length < 45000) return url;
+  }
+  throw new Error('logo trop lourd');
+}
+
+function QuoteEditor({ data }: { data: SettingsData }) {
+  const save = useSave();
+  const [q, setQ] = useState<QuoteSettings>({ ...DEFAULT_QUOTE, ...data.settings.quote });
+  const [next, setNext] = useState(String((data.settings.quote_seq || 0) + 1));
+  useEffect(() => {
+    setQ({ ...DEFAULT_QUOTE, ...data.settings.quote });
+    setNext(String((data.settings.quote_seq || 0) + 1));
+  }, [data.settings.quote, data.settings.quote_seq]);
+  const n = (v: string) => Number(v.replace(',', '.')) || 0;
+  const txt = (k: keyof QuoteSettings) => (e: { target: { value: string } }) => setQ({ ...q, [k]: e.target.value });
+  const price = (k: keyof QuoteSettings) => ({ inputMode: 'decimal' as const, value: q[k] ? String(q[k]) : '', onChange: (e: { target: { value: string } }) => setQ({ ...q, [k]: n(e.target.value) }) });
+  const submit = () => save.mutate({ path: '/settings', method: 'PATCH', body: { quote: q, quote_seq: Math.max(0, Math.round(n(next)) - 1) } });
+  const preview = async () => {
+    const { buildQuotePdf } = await import('@/components/orders/quotePdf');
+    const blob = await buildQuotePdf({
+      number: `${next}-${new Date().getFullYear()}`,
+      date: new Date().toISOString().slice(0, 10),
+      client: { name: 'Client exemple', phone: '+212 600 000 000', city: 'Casablanca', address: '' },
+      lines: [
+        { desc: `${q.product_desc}\nSoit 96 m²`, qty: 600, unit: 'Dalle', price: q.price_tile || 22.08 },
+        { desc: 'Installation (pose)', qty: 96, unit: 'm²', price: q.pose_price_m2 || 15 },
+        { desc: 'Frais de Livraison', qty: 1, unit: 'U', price: q.delivery_price || 500 },
+      ],
+      mode: 'TTC',
+      tvaRate: q.tva_rate,
+      note: '',
+      company: q,
+    });
+    window.open(URL.createObjectURL(blob), '_blank');
+  };
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Devis</CardTitle>
+        <CardDescription>Informations imprimées sur les devis PDF, et prix HT proposés par défaut (l'agent peut les changer sur chaque devis).</CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-4 sm:grid-cols-2">
+        <Field label="Nom de la société"><Input value={q.company} onChange={txt('company')} /></Field>
+        <Field label="Ville"><Input value={q.city} onChange={txt('city')} /></Field>
+        <Field label="Adresse" className="sm:col-span-2"><Input value={q.address} onChange={txt('address')} /></Field>
+        <Field label="Mentions légales (ICE, RC, IF, CNSS…)" className="sm:col-span-2"><Input value={q.legal} onChange={txt('legal')} /></Field>
+        <Field label="Téléphones"><Input value={q.phones} onChange={txt('phones')} /></Field>
+        <Field label="Couleur">
+          <div className="flex items-center gap-2">
+            <input type="color" className="h-10 w-14 rounded border" value={q.color} onChange={txt('color')} />
+            <Input value={q.color} onChange={txt('color')} className="w-28" />
+          </div>
+        </Field>
+        <Field label="Logo (PNG ou JPEG)">
+          <div className="flex items-center gap-3">
+            <img src={q.logo || '/devis-logo.jpg'} alt="Logo" className="h-12 rounded border bg-white object-contain p-1" />
+            <Input
+              type="file"
+              accept="image/png,image/jpeg"
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                if (!f) return;
+                try {
+                  setQ({ ...q, logo: await logoDataUrl(f) });
+                } catch {
+                  toast.error('Logo trop lourd');
+                }
+              }}
+            />
+            {q.logo && <Button variant="ghost" size="sm" onClick={() => setQ({ ...q, logo: '' })}>Logo Mansi</Button>}
+          </div>
+        </Field>
+        <Field label="Prochain numéro de devis" hint="Le numéro devient N-année, par exemple 341-2026"><Input inputMode="numeric" value={next} onChange={(e) => setNext(e.target.value.replace(/\D/g, ''))} /></Field>
+        <Field label="Description des dalles (une ligne par info)" className="sm:col-span-2"><Textarea rows={6} value={q.product_desc} onChange={txt('product_desc')} /></Field>
+        <div className="grid grid-cols-2 gap-3 sm:col-span-2 sm:grid-cols-4">
+          <Field label="Prix HT / dalle"><Input {...price('price_tile')} /></Field>
+          <Field label="Prix HT / m²"><Input {...price('price_m2')} /></Field>
+          <Field label="Prix HT / plinthe"><Input {...price('price_plinthe')} /></Field>
+          <Field label="Prix HT / angle"><Input {...price('price_angle')} /></Field>
+          <Field label="Livraison HT"><Input {...price('delivery_price')} /></Field>
+          <Field label="Pose HT / m²"><Input {...price('pose_price_m2')} /></Field>
+          <Field label="TVA (%)"><Input {...price('tva_rate')} /></Field>
+        </div>
+        <Field label="Texte sous le devis (optionnel)" className="sm:col-span-2"><Input value={q.footer_note} onChange={txt('footer_note')} placeholder="Ex: Devis valable 15 jours. Avance de 30% à la commande." /></Field>
+        <div className="flex justify-end gap-2 sm:col-span-2">
+          <Button variant="outline" onClick={preview}>Aperçu PDF</Button>
+          <Button onClick={submit} disabled={save.isPending}>Save</Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 function Status({ ok, label, children }: { ok: boolean; label: string; children?: React.ReactNode }) {
   return (
     <div className="flex items-start gap-3 rounded-xl border p-3">
@@ -293,6 +401,18 @@ function Integrations({ data }: { data: SettingsData }) {
           <button onClick={() => copy(i.whatsapp.webhookUrl)} className="mt-1 flex items-center gap-1 break-all rounded-lg bg-muted px-2 py-1 text-start font-mono text-xs">{i.whatsapp.webhookUrl} <Copy className="size-3 shrink-0" /></button>
           {!i.whatsapp.verifyTokenSet && <p className="text-xs text-destructive">WHATSAPP_VERIFY_TOKEN secret missing.</p>}
           {!i.whatsapp.appSecretSet && <p className="text-xs text-destructive">WHATSAPP_APP_SECRET missing: webhooks will be rejected.</p>}
+          <Button
+            size="sm"
+            variant="outline"
+            className="mt-1 self-start"
+            onClick={() =>
+              api<{ ok: boolean; number?: string; name?: string; quality?: string; status?: string; error?: string }>('/settings/whatsapp-test', { method: 'POST' }).then((r) =>
+                r.ok ? toast.success(`WhatsApp OK: ${r.number} · ${r.name}${r.quality ? ` · qualité ${r.quality}` : ''}${r.status ? ` · ${r.status}` : ''}`, { duration: 10000 }) : toast.error(`WhatsApp: ${r.error}`, { duration: 15000 }),
+              )
+            }
+          >
+            Test WhatsApp
+          </Button>
         </Status>
         <Status ok={i.push.configured} label="Web Push (VAPID)">
           <Button size="sm" variant="outline" className="mt-1" onClick={() => api('/push/test', { method: 'POST' }).then((r) => toast.info(`Sent to ${(r as { sent: number }).sent} device(s)`))}>Send test push to me</Button>

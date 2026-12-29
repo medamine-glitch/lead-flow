@@ -127,3 +127,30 @@ describe('tiles for a room (row by row, each side rounded up)', () => {
     expect(tilesForRoom(0, 5).tiles).toBe(0);
   });
 });
+
+describe('quotes (devis)', () => {
+  it('numbers quotes N-YEAR in order and notes them on the client card', async () => {
+    const { store, ctx, agent } = await setup();
+    const { issueQuote } = await import('../src/server/services/orders');
+    const b = new Batch(store);
+    if ((await store.list('settings')).some((r) => r.key === 'quote_seq')) b.update('settings', 'quote_seq', { value: 340 });
+    else b.append('settings', { key: 'quote_seq', value: 340, updated_at: '' });
+    await b.commit();
+    const first = await issueQuote(ctx, agent, { lead_code: 'LEAD01', client: 'Hasan', total: 13748, mode: 'TTC', summary: '600 dalles' });
+    expect(first.number).toBe('341-2026');
+    expect((await issueQuote(ctx, agent, { total: 100, mode: 'HT' })).number).toBe('342-2026');
+    const notes = (await store.list('notes')).filter((n) => n.lead_code === 'LEAD01' && n.body.startsWith('Devis'));
+    expect(notes).toHaveLength(1);
+    expect(notes[0].body).toMatch(/^Devis N° 341-2026 : 13\s748 MAD TTC \(600 dalles\)$/);
+  });
+});
+
+describe('quote totals', () => {
+  it('adds TVA only for TTC', async () => {
+    const { quoteTotals, amount } = await import('../src/shared/quote');
+    const lines = [{ desc: 'Dalles', qty: 600, unit: 'Dalle', price: 22.08 }, { desc: 'Frais de Livraison', qty: 1, unit: 'U', price: 500 }];
+    expect(quoteTotals(lines, 'HT', 20)).toEqual({ ht: 13748, tva: 0, ttc: 13748, toPay: 13748 });
+    expect(quoteTotals(lines, 'TTC', 20)).toEqual({ ht: 13748, tva: 2749.6, ttc: 16497.6, toPay: 16497.6 });
+    expect(amount(13748)).toBe('13 748,00');
+  });
+});

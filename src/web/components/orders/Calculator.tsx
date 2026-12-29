@@ -1,4 +1,4 @@
-import { Calculator as CalcIcon, LayoutGrid, Plus, Trash2 } from 'lucide-react';
+import { Calculator as CalcIcon, FileText, LayoutGrid, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { area, tilesFor, tilesForRoom } from '@shared/orders';
 import { Button } from '@/components/ui/button';
@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Input, Label } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Maquette, type TileColor } from './Maquette';
+import { QuoteDialog, type QuoteLead } from './QuoteDialog';
 
 const n = (s: string) => Number(String(s).replace(',', '.')) || 0;
 const fmt = (v: number, d = 2) => v.toLocaleString('fr-FR', { maximumFractionDigits: d });
@@ -16,7 +17,7 @@ const fmt = (v: number, d = 2) => v.toLocaleString('fr-FR', { maximumFractionDig
  * = 22.88 m². A surface typed directly in m² is converted with tiles per m² and rounded up.
  * Optional selling price per m² for a quick quote (on the m² of tiles counted).
  */
-export function TileCalculator({ tilesPerM2 = 6.25, onUse }: { tilesPerM2?: number; onUse?: (tiles: number) => void }) {
+export function TileCalculator({ tilesPerM2 = 6.25, onUse, onQuote }: { tilesPerM2?: number; onUse?: (tiles: number) => void; onQuote?: (tiles: number) => void }) {
   const [rooms, setRooms] = useState([{ l: '', w: '' }]);
   const [m2Direct, setM2Direct] = useState('');
   const [pricePerM2, setPricePerM2] = useState('');
@@ -89,8 +90,13 @@ export function TileCalculator({ tilesPerM2 = 6.25, onUse }: { tilesPerM2?: numb
           <Input id="calc-price" inputMode="decimal" className="w-36" value={pricePerM2} onChange={(e) => setPricePerM2(e.target.value)} />
         </div>
         {quote > 0 && <p className="tabular pb-2 font-medium">Devis: {fmt(quote, 0)} MAD</p>}
+        {onQuote && (
+          <Button type="button" variant={onUse ? 'outline' : 'default'} className="ms-auto" disabled={!tiles} onClick={() => onQuote(tiles)}>
+            <FileText /> Faire un devis
+          </Button>
+        )}
         {onUse && (
-          <Button type="button" className="ms-auto" disabled={!tiles} onClick={() => onUse(tiles)}>
+          <Button type="button" className={onQuote ? '' : 'ms-auto'} disabled={!tiles} onClick={() => onUse(tiles)}>
             Utiliser {tiles} dalles
           </Button>
         )}
@@ -107,6 +113,7 @@ export function CalculatorDialog({
   onUse,
   onUseColors,
   initialTab = 'calc',
+  quoteLead,
 }: {
   open: boolean;
   onClose: () => void;
@@ -114,8 +121,13 @@ export function CalculatorDialog({
   onUse?: (tiles: number) => void;
   onUseColors?: (colors: Partial<Record<TileColor, number>>) => void;
   initialTab?: 'calc' | 'maquette';
+  /** Shows "Faire un devis" (staff only). null = quote without a client card. */
+  quoteLead?: QuoteLead | null;
 }) {
+  const [quoteTiles, setQuoteTiles] = useState<number | null>(null);
   return (
+    <>
+    {quoteTiles !== null && <QuoteDialog lead={quoteLead ?? undefined} tiles={quoteTiles} onClose={() => setQuoteTiles(null)} />}
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[94dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
@@ -127,7 +139,11 @@ export function CalculatorDialog({
             <TabsTrigger value="maquette"><LayoutGrid className="size-4" /> Maquette</TabsTrigger>
           </TabsList>
           <TabsContent value="calc">
-            <TileCalculator tilesPerM2={tilesPerM2} onUse={onUse && ((t) => { onUse(t); onClose(); })} />
+            <TileCalculator
+              tilesPerM2={tilesPerM2}
+              onUse={onUse && ((t) => { onUse(t); onClose(); })}
+              onQuote={quoteLead !== undefined ? (t) => { setQuoteTiles(t); onClose(); } : undefined}
+            />
           </TabsContent>
           <TabsContent value="maquette">
             <Maquette tilesPerM2={tilesPerM2} onUse={onUseColors && ((c) => { onUseColors(c); onClose(); })} />
@@ -135,5 +151,6 @@ export function CalculatorDialog({
         </Tabs>
       </DialogContent>
     </Dialog>
+    </>
   );
 }

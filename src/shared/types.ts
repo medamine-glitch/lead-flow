@@ -179,7 +179,56 @@ export interface Settings {
   reseller_alert_days: number;
   /** Google Sheet of resellers / installers read every 5 minutes (only rows changed in the sheet are applied). */
   reseller_sync: ResellerSyncSettings;
+  /** Company details printed on quotes (devis). */
+  quote: QuoteSettings;
+  /** Last quote number used (the next quote gets this + 1). */
+  quote_seq: number;
 }
+
+export interface QuoteSettings {
+  company: string;
+  city: string;
+  /** Address line printed at the bottom. */
+  address: string;
+  /** Legal line: ICE, RC, IF, CNSS… */
+  legal: string;
+  phones: string;
+  /** Logo as a small data URL (PNG/JPEG), '' = the company logo shipped with the app (/devis-logo.jpg). */
+  logo: string;
+  /** Main colour of the header bars (hex). */
+  color: string;
+  /** Description of the tiles printed on the first line (one item per line). */
+  product_desc: string;
+  /** Default selling prices HT. */
+  price_tile: number;
+  price_m2: number;
+  price_plinthe: number;
+  price_angle: number;
+  delivery_price: number;
+  pose_price_m2: number;
+  tva_rate: number;
+  /** Text under the totals (validity, payment terms…). */
+  footer_note: string;
+}
+
+export const DEFAULT_QUOTE: QuoteSettings = {
+  company: 'Mansi Equipement',
+  city: '',
+  address: 'MANSI, 17 Rue des Oranges, Rés. Le Sud, RDC Bureau N° 3, Aïn Sebaâ, Casablanca',
+  legal: 'ICE 003927356000042 - RC 722595 - CNSS 6833000 - IF 71987811',
+  phones: 'Fixe : 0529969494 / Tél : 0630300900',
+  logo: '',
+  color: '#e30613',
+  product_desc: 'Dalle clipsable PVC\nDimensions : 40x40x1.8 (cm)\nPoids : 630 g unitaire\nRésistance : 20 T/m²\nAntidérapante\nTraitement anti-UV intégré\nRésiste aux hydrocarbures\nGarantie\nImportation Suisse',
+  price_tile: 0,
+  price_m2: 0,
+  price_plinthe: 0,
+  price_angle: 0,
+  delivery_price: 0,
+  pose_price_m2: 0,
+  tva_rate: 20,
+  footer_note: '',
+};
 
 export interface ResellerSyncSettings {
   enabled: boolean;
@@ -223,6 +272,8 @@ export const DEFAULT_SETTINGS: Settings = {
   rr_cursor: 0,
   goals: DEFAULT_GOALS,
   reseller_alert_days: 30,
+  quote: DEFAULT_QUOTE,
+  quote_seq: 340, // last paper quote was N° 340-2026
   reseller_sync: { enabled: false, url: '', tab: '', mapping: {}, keep_extra: true },
 };
 

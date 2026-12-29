@@ -24,6 +24,7 @@ import { useQuickLog } from './QuickLogContext';
 import { useStageDialogs } from './StageDialogs';
 import { CalculatorDialog } from '@/components/orders/Calculator';
 import { OrderDialog } from '@/components/orders/OrderDialog';
+import { QuoteDialog } from '@/components/orders/QuoteDialog';
 
 const ChatPanel = lazy(() => import('@/components/chat/ChatPanel').then((m) => ({ default: m.ChatPanel })));
 
@@ -113,6 +114,7 @@ function Header({ detail, onClose, onChat }: { detail: LeadDetail; onClose: () =
   const update = useUpdateLead();
   const hasChat = detail.messages.length > 0;
   const [orderOpen, setOrderOpen] = useState(false);
+  const [quoteOpen, setQuoteOpen] = useState(false);
   const [calcOpen, setCalcOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
   const lastNote = l.last_note || [...detail.notes].sort((a, b) => (a.created_at < b.created_at ? 1 : -1))[0]?.body;
@@ -205,17 +207,21 @@ function Header({ detail, onClose, onChat }: { detail: LeadDetail; onClose: () =
           <PhoneCall /> {t('lead.logCall')}
         </Button>
       </div>
-      <div className="mt-2 grid grid-cols-2 gap-2">
-        <Button variant="outline" onClick={() => setOrderOpen(true)}>
-          <ShoppingCart /> Nouvelle commande
+      <div className="mt-2 grid grid-cols-3 gap-2">
+        <Button variant="outline" className="px-2" onClick={() => setOrderOpen(true)}>
+          <ShoppingCart /> Commande
         </Button>
-        <Button variant="outline" onClick={() => setCalcOpen(true)}>
-          <Calculator /> Calculateur
+        <Button variant="outline" className="px-2" onClick={() => setQuoteOpen(true)}>
+          <FileText /> Devis
+        </Button>
+        <Button variant="outline" className="px-2" onClick={() => setCalcOpen(true)}>
+          <Calculator /> Calcul
         </Button>
       </div>
       {orderOpen && <OrderDialog lead={l} onClose={() => setOrderOpen(false)} />}
+      {quoteOpen && <QuoteDialog lead={l} onClose={() => setQuoteOpen(false)} />}
       {infoOpen && <InfoDialog lead={l} onClose={() => setInfoOpen(false)} />}
-      <CalculatorDialog open={calcOpen} onClose={() => setCalcOpen(false)} />
+      <CalculatorDialog open={calcOpen} onClose={() => setCalcOpen(false)} quoteLead={l} />
       <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
         <Select value={l.stage} onChange={(e) => requestStage(l, e.target.value)} aria-label={t('lead.stage')}>
           {boot.stages.map((s) => (
