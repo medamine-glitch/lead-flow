@@ -24,8 +24,8 @@ export interface OrderState {
 }
 export interface SubState { h: string; status: string; lead: string }
 export interface SyncState { orders: Record<string, OrderState>; landing: Record<string, SubState>; /** rules version; older states get every order recomputed once, silently */ v?: number; /** last time the Drive version history was read (ISO) */ ra?: string }
-/** Bump when the money/product rules change so existing orders are recomputed (v2: mafloor prix includes livraison, products; v3: TTC flag on items). */
-export const SYNC_RULES_VERSION = 3;
+/** Bump when the money/product rules change so existing orders are recomputed (v2: mafloor prix includes livraison, products; v3: TTC flag on items; v4: Retour flag). */
+export const SYNC_RULES_VERSION = 4;
 
 export interface SyncOptions {
   store: Store;
@@ -49,6 +49,8 @@ export interface SyncResult {
   warnings: string[];
   /** push notifications to send (admins told about edited / removed order rows) */
   pushes?: PushJob[];
+  /** deals the supplier already paid us for, per the orders sheet: above the last black separator row, or REF "regler" */
+  settled?: string[];
 }
 
 export interface CellChange { col: string; old: string; new: string }
@@ -134,6 +136,7 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
   };
   const stats = { ordersNew: 0, ordersChanged: 0, ordersRemoved: 0, subsNew: 0, subsChanged: 0, subsRemoved: 0, leadsNew: 0, outcomesNew: 0 };
   const warnings: string[] = [];
+  let settled: string[] | undefined;
   const touchedLeads = new Set<string>();
   const history: HistoryEvent[] = [];
   let baseline = false;
@@ -178,6 +181,7 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
     const migrate = (state.v ?? 1) < SYNC_RULES_VERSION;
     const seen = new Map<string, number>();
     const present = new Set<string>();
+    const lines: { key: string; line: number; ref: string }[] = [];
     for (let i = 1; i < rows.length; i++) {
       const r = rows[i];
       const name = cell(r, C.name), raw = cell(r, C.phone);
@@ -190,6 +194,7 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
       seen.set(key, dup);
       if (dup > 1) key += `#${dup}`;
       present.add(key);
+      lines.push({ key, line: lineNo, ref: cell(r, C.ref) });
       const h = hash(r);
       const prev = state.orders[key];
       const snap = snapOf(r);
@@ -251,7 +256,8 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
       const plinthes = cell(r, C.bande) ? pieces(cell(r, C.bande)) : Math.max(pieces(cell(r, C.plinthe)) - angles, 0);
       // TTC order: the tva column says oui/yes/ttc or holds the TVA amount
       const isTtc = ttc || /^(OUI|YES|TTC)/.test(up(cell(r, C.tva)));
-      const items = { tiles: pieces(cell(r, C.qty)), colors: colorPieces, plinthes, angles, mafloor, delivery: livraison, price, advance, ttc: isTtc };
+      const returned = up(cell(r, C.deliveryStatus)).startsWith('RETOUR');
+      const items = { tiles: pieces(cell(r, C.qty)), colors: colorPieces, plinthes, angles, mafloor, delivery: livraison, price, advance, ttc: isTtc, returned };
       const method = payMethod(cell(r, C.payMode));
       const payNote = isWon ? (advance ? `Prix final ${price} + avance ${advance}` : '') : 'Avance';
 
@@ -296,6 +302,22 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
         if (edited) stats.ordersChanged++;
       }
     }
+    // already paid by the supplier: every order above the last black separator row, and REF "regler"
+    let lastBlack = 0;
+    if (typeof ordersClient.rowBackgrounds === 'function') {
+      try {
+        const bgs = await ordersClient.rowBackgrounds(`'${ORDERS_TAB.replace(/'/g, "''")}'!A1:B${rows.length}`);
+        const dark = (c: { r: number; g: number; b: number } | null) => !!c && c.r < 0.3 && c.g < 0.3 && c.b < 0.3;
+        bgs.forEach((row, i) => { if (i > 0 && row.length && row.every(dark)) lastBlack = i + 1; });
+      } catch (e) {
+        warnings.push(`couleurs de la feuille illisibles: ${(e as Error).message}`);
+      }
+    }
+    settled = lines
+      .filter((x) => x.line < lastBlack || /^R[EÉ]GL/i.test(x.ref.trim()))
+      .map((x) => state.orders[x.key]?.deal)
+      .filter((d): d is string => !!d);
+
     // rows removed from the sheet
     for (const [key, st] of Object.entries(state.orders)) {
       if (present.has(key)) continue;
@@ -428,8 +450,8 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
   if (migrated && !opts.dry) state.v = SYNC_RULES_VERSION;
   const changes = migrated || Object.values(stats).some((v) => v > 0);
   const summary = `${migrated ? 'rules v' + SYNC_RULES_VERSION + ' applied | ' : ''}orders +${stats.ordersNew} ~${stats.ordersChanged} -${stats.ordersRemoved} | website +${stats.subsNew} ~${stats.subsChanged} -${stats.subsRemoved} | new leads ${stats.leadsNew} | new outcomes ${stats.outcomesNew}`;
-  if (!changes) return baseline && !opts.dry ? { changed: true, summary: 'no changes (history baseline saved)', warnings } : { changed: false, summary: 'no changes', warnings };
-  if (opts.dry) return { changed: false, summary: `${summary} (dry run, nothing written)`, warnings };
+  if (!changes) return baseline && !opts.dry ? { changed: true, summary: 'no changes (history baseline saved)', warnings, settled } : { changed: false, summary: 'no changes', warnings, settled };
+  if (opts.dry) return { changed: false, summary: `${summary} (dry run, nothing written)`, warnings, settled };
   const pushes: PushJob[] = [];
   if (history.length) {
     // a row whose date / phone / REF changed shows up as removed + added on the same line: one edit
@@ -471,11 +493,12 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
   }
   const res = await b.commit();
   if (res.queued) throw new Error('Google Sheets unavailable: nothing written, will retry');
-  return { changed: true, summary, warnings, pushes };
+  return { changed: true, summary, warnings, pushes, settled };
 }
 
 // ---------------------------------------------------------------- cron Worker runner (state in KV)
 export const SYNC_STATE_KEY = 'sync:state';
+export const SHEET_SETTLED_KEY = 'supplier:sheet_settled';
 export const sheetIdOf = (v?: string) => (v || '').match(/\/d\/([A-Za-z0-9_-]{20,})/)?.[1] ?? (v || '').trim();
 
 export function sheetSyncConfigured(env: Env): boolean {
@@ -505,6 +528,12 @@ export async function runSheetSync(ctx: AppCtx): Promise<string> {
     editors: (since, until) => editorsBetween(() => getAccessToken(creds, env.KV), ordersId, since, until),
   });
   if (res.changed) await env.KV.put(SYNC_STATE_KEY, JSON.stringify(state));
+  if (res.settled) {
+    // orders the sheet says are paid by the supplier (read by Finance > Règlement Mafloor); written only when it changes
+    const ids = [...res.settled].sort();
+    const cur = (await env.KV.get(SHEET_SETTLED_KEY, 'json').catch(() => null)) as { ids: string[] } | null;
+    if (!cur || cur.ids.join(',') !== ids.join(',')) await env.KV.put(SHEET_SETTLED_KEY, JSON.stringify({ ids, at: ctx.now().toISOString() }));
+  }
   if (res.pushes?.length) {
     const { sendPushes } = await import('./push');
     await sendPushes(ctx, res.pushes).catch((e) => console.warn('sync pushes', (e as Error).message));

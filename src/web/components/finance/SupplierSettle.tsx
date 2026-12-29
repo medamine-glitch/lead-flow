@@ -13,11 +13,11 @@ import { dateOnly, money } from '@/lib/format';
 
 interface SOrder {
   deal_id: string; lead_code: string; lead_name: string; title: string; date: string;
-  tiles: number; plinthes: number; angles: number; delivery: number; price: number; advance: number; ttc: boolean; tva: number; cost: number; profit: number;
+  tiles: number; plinthes: number; angles: number; delivery: number; price: number; advance: number; ttc: boolean; returned: boolean; tva: number; cost: number; profit: number;
   settlement: string | null; warning: string;
 }
 interface Settlement { id: string; deal_ids: string[]; orders: number; sold: number; cost: number; profit: number; note: string; cancelled: boolean; created_at: string }
-interface SupplierData { costs: { tile: number; plinthe: number; angle: number }; orders: SOrder[]; settlements: Settlement[] }
+interface SupplierData { costs: { tile: number; plinthe: number; angle: number; return_fee: number }; orders: SOrder[]; settlements: Settlement[] }
 
 const n = (v: number) => v.toLocaleString('fr-FR', { maximumFractionDigits: 2 });
 
@@ -59,7 +59,7 @@ export function SupplierSettle() {
   const list = showAll ? data.orders : pending;
   const copy = () => {
     const l = picked.length ? picked : pending;
-    const lines = l.map((o) => `${dateOnly(o.date)} ${o.lead_name}${o.title && o.title !== 'Commande' ? ` (${o.title})` : ''}: ${n(o.price)} - (${o.tiles}x${n(costs.tile)}${o.plinthes ? ` + ${o.plinthes}x${n(costs.plinthe)}` : ''}${o.angles ? ` + ${o.angles}x${n(costs.angle)}` : ''}${o.delivery ? ` + livr ${n(o.delivery)}` : ''})${o.advance ? ` + avance ${n(o.advance)}` : ''}${o.ttc ? ` - 20% TTC (${n(o.tva)})` : ''} = ${n(o.profit)} MAD`);
+    const lines = l.map((o) => o.returned ? `${dateOnly(o.date)} ${o.lead_name}: RETOUR (Sapress) = -${n(o.cost)} MAD` : `${dateOnly(o.date)} ${o.lead_name}${o.title && o.title !== 'Commande' ? ` (${o.title})` : ''}: ${n(o.price)} - (${o.tiles}x${n(costs.tile)}${o.plinthes ? ` + ${o.plinthes}x${n(costs.plinthe)}` : ''}${o.angles ? ` + ${o.angles}x${n(costs.angle)}` : ''}${o.delivery ? ` + livr ${n(o.delivery)}` : ''})${o.advance ? ` + avance ${n(o.advance)}` : ''}${o.ttc ? ` - 20% TTC (${n(o.tva)})` : ''} = ${n(o.profit)} MAD`);
     navigator.clipboard.writeText([...lines, `TOTAL: ${n(sum(l, 'profit'))} MAD (${l.length} commandes)`].join('\n'));
     toast.success('Détail copié');
   };
@@ -84,7 +84,7 @@ export function SupplierSettle() {
         </Card>
         <Card className="p-4">
           <p className="text-xs text-muted-foreground">Formule (Finance › Produits pour changer)</p>
-          <p className="mt-1 text-sm">Prix final − (dalles × {n(costs.tile)} + plinthes × {n(costs.plinthe)} + coins × {n(costs.angle)} + livraison) + avance, −20% si TTC</p>
+          <p className="mt-1 text-sm">Prix final − (dalles × {n(costs.tile)} + plinthes × {n(costs.plinthe)} + coins × {n(costs.angle)} + livraison) + avance, −20% si TTC. Retour : −{n(costs.return_fee)}</p>
         </Card>
       </div>
 
@@ -96,7 +96,8 @@ export function SupplierSettle() {
           </label>
         </div>
         <p className="mb-2 text-xs text-muted-foreground">
-          Cochez les commandes payées par le fournisseur, ou cliquez « jusqu'ici » sur le dernier client payé pour tout cocher au-dessus.
+          Déjà réglées automatiquement : les commandes au-dessus de la dernière ligne noire de la feuille et celles avec REF « Régler ».
+          Pour les autres, cochez-les ou cliquez « jusqu'ici ». Un « Retour » compte −{n(data.costs.return_fee)} dh (Sapress).
         </p>
         <div className="overflow-x-auto">
           <table className="tabular w-full min-w-[900px] text-sm">
@@ -123,7 +124,7 @@ export function SupplierSettle() {
                 return (
                   <tr key={o.deal_id} className={`border-t ${o.settlement ? 'text-muted-foreground' : ''} ${sel.has(o.deal_id) ? 'bg-emerald-50 dark:bg-emerald-950/30' : ''}`}>
                     <td className="py-1.5">
-                      {o.settlement ? <Check className="size-4 text-emerald-600" aria-label="Réglé" /> : (
+                      {o.settlement ? <span title={o.settlement === 'sheet' ? 'Réglé selon la feuille (ligne noire ou REF « régler »)' : 'Réglé dans l’app'}><Check className="size-4 text-emerald-600" aria-label="Réglé" /></span> : (
                         <input type="checkbox" aria-label={`Régler ${o.lead_name}`} checked={sel.has(o.deal_id)} onChange={() => toggle(o.deal_id)} />
                       )}
                     </td>

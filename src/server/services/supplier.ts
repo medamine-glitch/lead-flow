@@ -1,7 +1,10 @@
 /**
  * Supplier (Mafloor) settlement: the supplier collects the "prix final" from the client and pays us our profit.
  * Profit of one order = prix final - (dalles x tile + plinthes x plinthe + coins x angle + livraison) + avance,
- * minus 20% when the order is TTC (tva column oui / yes / an amount). Unit costs from settings.product_costs. Orders are listed oldest first; the ones already paid are in a settlement row.
+ * minus 20% when the order is TTC (tva column oui / yes / an amount). Unit costs from settings.product_costs.
+ * A returned order (statut livraison "Retour") is a loss of the Sapress return fee (25 dh by default).
+ * Already paid: settled in the app, or per the orders sheet (above the last black row, or REF "regler") as saved by
+ * the sheet sync in KV. Orders are listed oldest first; the ones already paid are in a settlement row.
  */
 import { z } from 'zod';
 import { newId } from '../../shared/ids';
@@ -10,6 +13,7 @@ import { loadSettings, type AppCtx } from '../context';
 import type { SessionUser } from '../env';
 import { badRequest, notFound } from '../lib/http';
 import { Batch } from '../store/Store';
+import { SHEET_SETTLED_KEY } from './sheetSync';
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -26,6 +30,7 @@ export interface SupplierOrder {
   price: number;
   advance: number;
   ttc: boolean;
+  returned: boolean;
   tva: number;
   cost: number;
   profit: number;
@@ -38,10 +43,14 @@ export function supplierProfit(items: Partial<OrderItems>, costs: ProductCosts) 
   const tiles = Number(items.tiles) || 0, plinthes = Number(items.plinthes) || 0, angles = Number(items.angles) || 0;
   const delivery = Number(items.delivery) || 0, price = Number(items.price) || 0, advance = Number(items.advance) || 0;
   const ttc = !!items.ttc;
+  if (items.returned) {
+    const fee = costs.return_fee ?? 25;
+    return { tiles, plinthes, angles, delivery, price, advance, ttc, returned: true, tva: 0, cost: fee, profit: -fee };
+  }
   const cost = r2(tiles * costs.tile + plinthes * costs.plinthe + angles * costs.angle + delivery);
   const before = price - cost + advance;
   const tva = ttc ? r2(before * 0.2) : 0;
-  return { tiles, plinthes, angles, delivery, price, advance, ttc, tva, cost, profit: r2(before - tva) };
+  return { tiles, plinthes, angles, delivery, price, advance, ttc, returned: false, tva, cost, profit: r2(before - tva) };
 }
 
 export async function supplierView(ctx: AppCtx) {
@@ -52,16 +61,18 @@ export async function supplierView(ctx: AppCtx) {
   const names = new Map(t.leads.map((l) => [l.code, l.full_name || l.phone_e164]));
   const settlements = t.supplier_settlements.sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
   const settledBy = new Map<string, string>();
+  const fromSheet = (await ctx.env.KV.get(SHEET_SETTLED_KEY, 'json').catch(() => null)) as { ids: string[] } | null;
+  for (const id of fromSheet?.ids ?? []) settledBy.set(id, 'sheet');
   for (const s of settlements) if (!s.cancelled) for (const id of (s.deal_ids as string[]) ?? []) settledBy.set(id, s.id);
   const orders: SupplierOrder[] = t.deals
     .filter((d) => d.status === 'won' && d.items && typeof d.items === 'object')
     .map((d) => {
       const p = supplierProfit(d.items as Partial<OrderItems>, costs);
-      const warning = !p.price ? 'pas de prix final' : !p.tiles && !p.plinthes && !p.angles ? 'pas de quantite' : p.profit < 0 ? 'profit negatif' : '';
+      const warning = p.returned ? 'retour' : !p.price ? 'pas de prix final' : !p.tiles && !p.plinthes && !p.angles ? 'pas de quantite' : p.profit < 0 ? 'profit negatif' : '';
       return { deal_id: d.id, lead_code: d.lead_code, lead_name: names.get(d.lead_code) ?? '', title: d.title, date: d.won_at || d.created_at, ...p, settlement: settledBy.get(d.id) ?? null, warning };
     })
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-  return { costs: { tile: costs.tile, plinthe: costs.plinthe, angle: costs.angle }, orders, settlements };
+  return { costs: { tile: costs.tile, plinthe: costs.plinthe, angle: costs.angle, return_fee: costs.return_fee ?? 25 }, orders, settlements };
 }
 
 const settleSchema = z.object({ deal_ids: z.array(z.string().min(1)).min(1).max(2000), note: z.string().max(500).default('') });

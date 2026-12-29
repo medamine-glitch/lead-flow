@@ -5,6 +5,7 @@ import { cancelSettlement, settleOrders, supplierProfit, supplierView } from '..
 import { MemoryStore } from '../src/server/store/MemoryStore';
 import { Batch } from '../src/server/store/Store';
 import { DEFAULT_PRODUCT_COSTS } from '../src/shared/products';
+import { SHEET_SETTLED_KEY } from '../src/server/services/sheetSync';
 import { testEnv } from './helpers';
 
 const deal = (id: string, day: string, status: string, tiles: number, price: number, extra: Record<string, number> = {}) => ({
@@ -33,6 +34,17 @@ describe('supplier settlement', () => {
     expect(supplierProfit({ tiles: 200, plinthes: 10, angles: 4, delivery: 150, price: 6000 }, DEFAULT_PRODUCT_COSTS)).toMatchObject({ cost: 3840 + 70 + 20 + 150, profit: 1920 });
     expect(supplierProfit({ tiles: 200, plinthes: 10, angles: 4, delivery: 150, price: 6000, advance: 80 }, DEFAULT_PRODUCT_COSTS)).toMatchObject({ profit: 2000, tva: 0 });
     expect(supplierProfit({ tiles: 200, plinthes: 10, angles: 4, delivery: 150, price: 6000, advance: 80, ttc: true }, DEFAULT_PRODUCT_COSTS)).toMatchObject({ profit: 1600, tva: 400 });
+  });
+
+  it('a returned order costs the Sapress fee (25 dh)', () => {
+    expect(supplierProfit({ tiles: 200, price: 6000, advance: 500, returned: true }, DEFAULT_PRODUCT_COSTS)).toMatchObject({ profit: -25, returned: true });
+  });
+
+  it('orders the sheet marks as paid are settled', async () => {
+    const { ctx } = await setup();
+    await ctx.env.KV.put(SHEET_SETTLED_KEY, JSON.stringify({ ids: ['d1', 'd2'], at: '' }));
+    const v = await supplierView(ctx);
+    expect(v.orders.map((o) => [o.deal_id, o.settlement])).toEqual([['d1', 'sheet'], ['d2', 'sheet'], ['d3', null]]);
   });
 
   it('lists confirmed orders oldest first, settles them and can undo', async () => {

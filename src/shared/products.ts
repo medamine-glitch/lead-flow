@@ -13,6 +13,7 @@ export interface OrderItems {
   price: number; // Prix final
   advance: number;
   ttc?: boolean; // tva column: oui / yes / an amount
+  returned?: boolean; // statut livraison "Retour"
 }
 
 export interface ProductCosts {
@@ -25,9 +26,11 @@ export interface ProductCosts {
   /** Installation by our team, per m²: what the client pays, and what we pay the installers. */
   pose_price_m2?: number;
   pose_cost_m2?: number;
+  /** Order sent back (statut livraison "Retour"): what we pay Sapress for the return. */
+  return_fee?: number;
 }
 
-export const DEFAULT_PRODUCT_COSTS: ProductCosts = { tile: 19.2, tiles_per_m2: 6.25, plinthe: 7, angle: 5, tiles_per_box: 30, box_price: 35, pose_price_m2: 15, pose_cost_m2: 15 };
+export const DEFAULT_PRODUCT_COSTS: ProductCosts = { tile: 19.2, tiles_per_m2: 6.25, plinthe: 7, angle: 5, tiles_per_box: 30, box_price: 35, pose_price_m2: 15, pose_cost_m2: 15, return_fee: 25 };
 
 export interface ProductStats {
   orders: number;

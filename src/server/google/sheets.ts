@@ -93,6 +93,18 @@ export class SheetsClient {
     return this.call('read', `${API}/${this.opts.spreadsheetId}?fields=sheets.properties`);
   }
 
+  /** Background colour of each row's first cells in the range (null = none), e.g. to find black separator rows. */
+  async rowBackgrounds(range: string): Promise<({ r: number; g: number; b: number } | null)[][]> {
+    type Col = { red?: number; green?: number; blue?: number };
+    const qs = new URLSearchParams({ ranges: range, includeGridData: 'true', fields: 'sheets(data(rowData(values(effectiveFormat(backgroundColor)))))' });
+    const data = await this.call<{ sheets?: { data?: { rowData?: { values?: { effectiveFormat?: { backgroundColor?: Col } }[] }[] }[] }[] }>('read', `${API}/${this.opts.spreadsheetId}?${qs}`);
+    const rows = data.sheets?.[0]?.data?.[0]?.rowData ?? [];
+    return rows.map((r) => (r.values ?? []).map((v) => {
+      const c = v.effectiveFormat?.backgroundColor;
+      return c ? { r: c.red ?? 0, g: c.green ?? 0, b: c.blue ?? 0 } : null;
+    }));
+  }
+
   /** spreadsheets:batchUpdate: all appends/updates across tabs in ONE atomic write request. */
   async batchUpdate(requests: unknown[]): Promise<unknown> {
     return this.call('write', `${API}/${this.opts.spreadsheetId}:batchUpdate`, {

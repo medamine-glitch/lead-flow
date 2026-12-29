@@ -94,8 +94,8 @@ describe('orders products (rules v2)', () => {
     const state: SyncState = { orders: {}, landing: {} };
     const rows = [OH, ['05/12/2026', 'Mohamed', '0699352569', 'Casa', '126', '312', '', '1500', '70', '', '6000', '7340', 'Confirmer', 'R1', '57 m + 57 f (2 gratuit)', '12', '132', '76', '104']];
     const res = await syncSheets({ store, ordersClient: fakeClient(rows), ordersTab: 'Feuille 1', landingClient: null, landingTab: '', state, now: new Date('2026-12-16T10:00:00Z') });
-    expect(res.summary).toContain('rules v3');
-    expect(state.v).toBe(3);
+    expect(res.summary).toContain('rules v4');
+    expect(state.v).toBe(4);
     const exp = await store.list('expenses');
     const sum = (cat: string) => exp.filter((e) => e.category === cat).reduce((a, e) => a + e.amount, 0);
     expect(sum('mafloor')).toBe(5930);
@@ -181,5 +181,31 @@ describe('orders sheet history (who changed what)', () => {
     expect(r).toMatchObject({ changed: true, summary: 'no changes (history baseline saved)' });
     expect((await store.list('sheet_changes')).length).toBe(before);
     expect(Object.values(state.orders)[0].c).toMatchObject({ 'NOM DU CLIENT': 'Asaad', REF: 'X1' });
+  });
+});
+
+describe('orders already paid by the supplier (black rows, REF regler) and returns', () => {
+  const OH = ['DATE', 'NOM DU CLIENT', 'NUMERO DE TELEPHONE', 'VILLE', 'QUANTITÉ PAR DALLE', 'AVANCE', 'pr LIVRAISON', 'tva', 'Prix final', 'STATUT COMMANDE', 'REF', 'STATUT  LIVRAISON'];
+  it('settles every order above the last black row and those with REF "Régler"; flags Retour', async () => {
+    const store = await setup();
+    const state: SyncState = { orders: {}, landing: {} };
+    const rows = [
+      OH,
+      ['01/12/2026', 'Ali', '0611111111', 'Casa', '10', '', '35', '', '300', 'Confirmer', 'DM/1', 'Livrer'],
+      ['02/12/2026', 'Badr', '0622222222', 'Casa', '10', '', '35', '', '300', 'Confirmer', 'DM/2', 'Livrer'],
+      [],
+      ['03/12/2026', 'Chama', '0633333333', 'Casa', '10', '', '35', '', '300', 'Confirmer', 'Régler', 'showroom'],
+      ['04/12/2026', 'Driss', '0644444444', 'Casa', '10', '', '35', '', '300', 'Confirmer', 'DM/4', 'Retour'],
+      ['05/12/2026', 'Ezz', '0655555555', 'Casa', '10', '', '35', '', '300', 'Confirmer', 'DM/5', 'Livrer'],
+    ];
+    const black = { r: 0, g: 0, b: 0 }, white = { r: 1, g: 1, b: 1 };
+    const client = { get: async () => rows, rowBackgrounds: async () => rows.map((_, i) => (i === 3 ? [black, black] : [white, white])) } as unknown as SheetsClient;
+    const res = await syncSheets({ store, ordersClient: client, ordersTab: 'Feuille 1', landingClient: null, landingTab: '', state, now: new Date('2026-12-16T10:00:00Z') });
+    const deals = await store.list('deals');
+    const leads = await store.list('leads');
+    const nameOf = (id: string) => leads.find((l) => l.code === deals.find((d) => d.id === id)!.lead_code)!.full_name;
+    expect(res.settled!.map(nameOf).sort()).toEqual(['Ali', 'Badr', 'Chama']);
+    const driss = deals.find((d) => nameOf(d.id) === 'Driss')!;
+    expect((driss.items as { returned?: boolean }).returned).toBe(true);
   });
 });
