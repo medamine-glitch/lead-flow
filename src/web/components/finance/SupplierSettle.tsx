@@ -13,7 +13,7 @@ import { dateOnly, money } from '@/lib/format';
 
 interface SOrder {
   deal_id: string; lead_code: string; lead_name: string; title: string; date: string;
-  tiles: number; plinthes: number; angles: number; delivery: number; price: number; advance: number; ttc: boolean; returned: boolean; tva: number; cost: number; profit: number;
+  tiles: number; plinthes: number; angles: number; delivery: number; price: number; advance: number; ttc: boolean; returned: boolean; tva: number; cost: number; profit: number; ask: number;
   settlement: string | null; warning: string;
 }
 interface Settlement { id: string; deal_ids: string[]; orders: number; sold: number; cost: number; profit: number; note: string; cancelled: boolean; created_at: string }
@@ -26,11 +26,11 @@ export function SupplierOwed({ onOpen }: { onOpen: () => void }) {
   const { data } = useQuery({ queryKey: ['supplier'], queryFn: () => api<SupplierData>('/finance/supplier') });
   if (!data) return null;
   const pending = data.orders.filter((o) => !o.settlement);
-  const total = pending.reduce((a, o) => a + o.profit, 0);
+  const total = pending.reduce((a, o) => a + o.ask, 0);
   return (
     <button type="button" onClick={onOpen} className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-emerald-200 bg-emerald-50 px-5 py-4 text-start transition-colors hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/30">
       <div>
-        <p className="text-xs text-emerald-800 dark:text-emerald-300">Profit à demander à Mafloor (toutes les commandes non réglées)</p>
+        <p className="text-xs text-emerald-800 dark:text-emerald-300">À demander à Mafloor (toutes les commandes non réglées, sans les avances déjà reçues)</p>
         <p className="tabular text-3xl font-semibold text-emerald-700 dark:text-emerald-400">{money(total)}</p>
       </div>
       <p className="text-sm text-emerald-900/80 dark:text-emerald-200/80">
@@ -55,8 +55,8 @@ export function SupplierSettle() {
   const pending = useMemo(() => (data?.orders ?? []).filter((o) => !o.settlement), [data]);
   const lastSettled = useMemo(() => [...(data?.orders ?? [])].reverse().find((o) => o.settlement), [data]);
   const picked = pending.filter((o) => sel.has(o.deal_id));
-type Num = 'tiles' | 'plinthes' | 'angles' | 'delivery' | 'price' | 'cost' | 'advance' | 'tva' | 'profit';
-  const sum = (l: SOrder[], k: Num) => Math.round(l.reduce((a, o) => a + (o.returned && k !== 'cost' && k !== 'profit' ? 0 : o[k]), 0) * 100) / 100;
+type Num = 'tiles' | 'plinthes' | 'angles' | 'delivery' | 'price' | 'cost' | 'advance' | 'tva' | 'profit' | 'ask';
+  const sum = (l: SOrder[], k: Num) => Math.round(l.reduce((a, o) => a + (o.returned && k !== 'cost' && k !== 'profit' && k !== 'ask' ? 0 : o[k]), 0) * 100) / 100;
 
   const done = () => {
     qc.invalidateQueries({ queryKey: ['supplier'] });
@@ -94,8 +94,8 @@ type Num = 'tiles' | 'plinthes' | 'angles' | 'delivery' | 'price' | 'cost' | 'ad
   const list = showAll ? data.orders : pending;
   const copy = () => {
     const l = picked.length ? picked : pending;
-    const lines = l.map((o) => o.returned ? `${dateOnly(o.date)} ${o.lead_name}: RETOUR (Sapress) = -${n(o.cost)} MAD` : `${dateOnly(o.date)} ${o.lead_name}${o.title && o.title !== 'Commande' ? ` (${o.title})` : ''}: ${n(o.price)} - (${o.tiles}x${n(costs.tile)}${o.plinthes ? ` + ${o.plinthes}x${n(costs.plinthe)}` : ''}${o.angles ? ` + ${o.angles}x${n(costs.angle)}` : ''}${o.delivery ? ` + livr ${n(o.delivery)}` : ''})${o.advance ? ` + avance ${n(o.advance)}` : ''}${o.ttc ? ` - 20% TTC (${n(o.tva)})` : ''} = ${n(o.profit)} MAD`);
-    const tot = `TOTAL (${l.length} commandes): dalles ${n(sum(l, 'tiles'))}, plinthes ${n(sum(l, 'plinthes'))}, coins ${n(sum(l, 'angles'))}, livraison ${n(sum(l, 'delivery'))}, prix final ${n(sum(l, 'price'))}, avance ${n(sum(l, 'advance'))}${sum(l, 'tva') ? `, TVA -${n(sum(l, 'tva'))}` : ''} => PROFIT ${n(sum(l, 'profit'))} MAD`;
+    const lines = l.map((o) => o.returned ? `${dateOnly(o.date)} ${o.lead_name}: RETOUR (Sapress) = -${n(o.cost)} MAD` : `${dateOnly(o.date)} ${o.lead_name}${o.title && o.title !== 'Commande' ? ` (${o.title})` : ''}: ${n(o.price)} - (${o.tiles}x${n(costs.tile)}${o.plinthes ? ` + ${o.plinthes}x${n(costs.plinthe)}` : ''}${o.angles ? ` + ${o.angles}x${n(costs.angle)}` : ''}${o.delivery ? ` + livr ${n(o.delivery)}` : ''})${o.advance ? ` + avance ${n(o.advance)}` : ''}${o.ttc ? ` - 20% TTC (${n(o.tva)})` : ''} = profit ${n(o.profit)}${o.advance ? `, moins avance reçue ${n(o.advance)}` : ''} => à payer ${n(o.ask)} MAD`);
+    const tot = `TOTAL (${l.length} commandes): dalles ${n(sum(l, 'tiles'))}, plinthes ${n(sum(l, 'plinthes'))}, coins ${n(sum(l, 'angles'))}, livraison ${n(sum(l, 'delivery'))}, prix final ${n(sum(l, 'price'))}, avance ${n(sum(l, 'advance'))}${sum(l, 'tva') ? `, TVA -${n(sum(l, 'tva'))}` : ''} => profit ${n(sum(l, 'profit'))}, moins avances ${n(sum(l, 'advance'))} => A PAYER ${n(sum(l, 'ask'))} MAD`;
     navigator.clipboard.writeText([...lines, tot].join('\n'));
     toast.success('Détail copié');
   };
@@ -104,8 +104,8 @@ type Num = 'tiles' | 'plinthes' | 'angles' | 'delivery' | 'price' | 'cost' | 'ad
     <div className="flex flex-col gap-3">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Card className="p-4">
-          <p className="text-xs text-muted-foreground">À réclamer au fournisseur</p>
-          <p className="tabular mt-1 text-2xl font-semibold text-emerald-600">{money(sum(pending, 'profit'))}</p>
+          <p className="text-xs text-muted-foreground">À demander au fournisseur (sans les avances)</p>
+          <p className="tabular mt-1 text-2xl font-semibold text-emerald-600">{money(sum(pending, 'ask'))}</p>
           <p className="text-xs text-muted-foreground">{pending.length} commande(s) non réglée(s)</p>
         </Card>
         <Card className="p-4">
@@ -120,7 +120,7 @@ type Num = 'tiles' | 'plinthes' | 'angles' | 'delivery' | 'price' | 'cost' | 'ad
         </Card>
         <Card className="p-4">
           <p className="text-xs text-muted-foreground">Formule (Finance › Produits pour changer)</p>
-          <p className="mt-1 text-sm">Prix final − (dalles × {n(costs.tile)} + plinthes × {n(costs.plinthe)} + coins × {n(costs.angle)} + livraison) + avance, −20% si TTC. Retour : −{n(costs.return_fee)}</p>
+          <p className="mt-1 text-sm">Prix final − (dalles × {n(costs.tile)} + plinthes × {n(costs.plinthe)} + coins × {n(costs.angle)} + livraison) + avance, −20% si TTC = profit total. À demander = profit total − avance (déjà reçue). Retour : −{n(costs.return_fee)}</p>
         </Card>
       </div>
 
@@ -152,7 +152,8 @@ type Num = 'tiles' | 'plinthes' | 'angles' | 'delivery' | 'price' | 'cost' | 'ad
                 <th className="text-end font-medium">Coût</th>
                 <th className="text-end font-medium">Avance</th>
                 <th className="text-end font-medium">TTC −20%</th>
-                <th className="text-end font-medium">Profit</th>
+                <th className="text-end font-medium" title="Prix final − coût + avance, −20% si TTC">Profit total</th>
+                <th className="text-end font-medium" title="Profit total − avance (l’avance est déjà sur votre compte)">À demander</th>
                 <th />
               </tr>
             </thead>
@@ -184,7 +185,8 @@ type Num = 'tiles' | 'plinthes' | 'angles' | 'delivery' | 'price' | 'cost' | 'ad
                     <td className="text-end">{n(o.cost)}</td>
                     <td className="text-end">{o.advance ? n(o.advance) : ''}</td>
                     <td className="text-end text-amber-700">{o.ttc ? `−${n(o.tva)}` : ''}</td>
-                    <td className={`text-end font-semibold ${o.profit < 0 ? 'text-destructive' : ''}`}>{n(o.profit)}</td>
+                    <td className={`text-end ${o.profit < 0 ? 'text-destructive' : 'text-muted-foreground'}`}>{n(o.profit)}</td>
+                    <td className={`text-end font-semibold ${o.ask < 0 ? 'text-destructive' : ''}`}>{n(o.ask)}</td>
                     <td className="text-end">
                       {!o.settlement && (
                         <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" title="Cocher ce client et tous ceux au-dessus" onClick={() => upTo(i)}>jusqu'ici</Button>
@@ -194,7 +196,7 @@ type Num = 'tiles' | 'plinthes' | 'angles' | 'delivery' | 'price' | 'cost' | 'ad
                 );
               })}
               {!list.length && (
-                <tr><td colSpan={13} className="py-6 text-center text-muted-foreground">Aucune commande à régler</td></tr>
+                <tr><td colSpan={14} className="py-6 text-center text-muted-foreground">Aucune commande à régler</td></tr>
               )}
             </tbody>
             <tfoot className="border-t-2 font-semibold">
@@ -210,13 +212,14 @@ type Num = 'tiles' | 'plinthes' | 'angles' | 'delivery' | 'price' | 'cost' | 'ad
                   <td className="text-end">{n(sum(l, 'cost'))}</td>
                   <td className="text-end">{n(sum(l, 'advance'))}</td>
                   <td className="text-end text-amber-700">{sum(l, 'tva') ? `−${n(sum(l, 'tva'))}` : ''}</td>
-                  <td className="text-end text-emerald-700">{n(sum(l, 'profit'))}</td>
+                  <td className="text-end text-muted-foreground">{n(sum(l, 'profit'))}</td>
+                  <td className="text-end text-emerald-700">{n(sum(l, 'ask'))}</td>
                   <td />
                 </tr>
               ))}
               <tr>
                 <td />
-                <td colSpan={12} className="pb-1 text-xs font-normal text-muted-foreground">
+                <td colSpan={13} className="pb-1 text-xs font-normal text-muted-foreground">
                   Les retours ne comptent pas dans les dalles, plinthes, livraison, prix ni avance (seulement −{n(costs.return_fee)} dh chacun). Coût = dalles × {n(costs.tile)} + plinthes × {n(costs.plinthe)} + coins × {n(costs.angle)} + livraison.
                 </td>
               </tr>
@@ -225,13 +228,13 @@ type Num = 'tiles' | 'plinthes' | 'angles' | 'delivery' | 'price' | 'cost' | 'ad
         </div>
         <div className="sticky bottom-0 mt-3 flex flex-wrap items-center gap-2 border-t bg-card pt-3">
           <p className="text-sm">
-            <b>{picked.length}</b> sélectionnée(s) · Profit <b className="text-emerald-600">{money(sum(picked, 'profit'))}</b>
+            <b>{picked.length}</b> sélectionnée(s) · À demander <b className="text-emerald-600">{money(sum(picked, 'ask'))}</b>
           </p>
           {picked.length > 0 && <Button size="sm" variant="ghost" onClick={() => setSel(new Set())}>Tout décocher</Button>}
           <Input className="h-8 max-w-60" placeholder="Note (ex: payé en espèces)" value={note} onChange={(e) => setNote(e.target.value)} />
           <div className="ms-auto flex gap-2">
             <Button size="sm" variant="outline" onClick={copy} disabled={!pending.length}><Copy /> Copier le détail</Button>
-            <Button size="sm" disabled={!picked.length || settle.isPending} onClick={() => confirm(`Marquer ${picked.length} commande(s) comme réglées (${money(sum(picked, 'profit'))}) ?`) && settle.mutate()}>
+            <Button size="sm" disabled={!picked.length || settle.isPending} onClick={() => confirm(`Marquer ${picked.length} commande(s) comme réglées (${money(sum(picked, 'ask'))}) ?`) && settle.mutate()}>
               <Check /> Marquer réglé
             </Button>
           </div>
@@ -262,7 +265,7 @@ type Num = 'tiles' | 'plinthes' | 'angles' | 'delivery' | 'price' | 'cost' | 'ad
                   </div>
                   {open === s.id && (
                     <ul className="ms-6 mt-1 text-xs text-muted-foreground">
-                      {orders.map((o) => <li key={o.deal_id}>{dateOnly(o.date)} · {o.lead_name} · {n(o.profit)} MAD</li>)}
+                      {orders.map((o) => <li key={o.deal_id}>{dateOnly(o.date)} · {o.lead_name} · {n(o.ask)} MAD</li>)}
                     </ul>
                   )}
                 </div>

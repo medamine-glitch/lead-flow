@@ -1,5 +1,6 @@
 /**
  * Supplier (Mafloor) settlement: the supplier collects the "prix final" from the client and pays us our profit.
+ * The avance is paid into our own account, so what we ask the supplier = profit - avance ("ask").
  * Profit of one order = prix final - (dalles x tile + plinthes x plinthe + coins x angle + livraison) + avance,
  * minus 20% when the order is TTC (tva column oui / yes / an amount). Unit costs from settings.product_costs.
  * A returned order (statut livraison "Retour") is a loss of the Sapress return fee (25 dh by default).
@@ -34,6 +35,8 @@ export interface SupplierOrder {
   tva: number;
   cost: number;
   profit: number;
+  /** what the supplier still owes us on this order: profit - avance (the avance is already in our account) */
+  ask: number;
   settlement: string | null;
   warning: string;
 }
@@ -45,12 +48,12 @@ export function supplierProfit(items: Partial<OrderItems>, costs: ProductCosts) 
   const ttc = !!items.ttc;
   if (items.returned) {
     const fee = costs.return_fee ?? 25;
-    return { tiles, plinthes, angles, delivery, price, advance, ttc, returned: true, tva: 0, cost: fee, profit: -fee };
+    return { tiles, plinthes, angles, delivery, price, advance, ttc, returned: true, tva: 0, cost: fee, profit: -fee, ask: -fee };
   }
   const cost = r2(tiles * costs.tile + plinthes * costs.plinthe + angles * costs.angle + delivery);
   const before = price - cost + advance;
   const tva = ttc ? r2(before * 0.2) : 0;
-  return { tiles, plinthes, angles, delivery, price, advance, ttc, returned: false, tva, cost, profit: r2(before - tva) };
+  return { tiles, plinthes, angles, delivery, price, advance, ttc, returned: false, tva, cost, profit: r2(before - tva), ask: r2(before - tva - advance) };
 }
 
 export async function supplierView(ctx: AppCtx) {
@@ -88,7 +91,7 @@ export async function settleOrders(ctx: AppCtx, user: SessionUser, raw: unknown)
   const b = new Batch(ctx.store);
   const row = b.append('supplier_settlements', {
     id: newId('ss_'), deal_ids: list.map((o) => o.deal_id), orders: list.length,
-    sold: r2(list.reduce((a, o) => a + o.price, 0)), cost: r2(list.reduce((a, o) => a + o.cost, 0)), profit: r2(list.reduce((a, o) => a + o.profit, 0)),
+    sold: r2(list.reduce((a, o) => a + o.price, 0)), cost: r2(list.reduce((a, o) => a + o.cost, 0)), profit: r2(list.reduce((a, o) => a + o.ask, 0)),
     note: input.note, cancelled: false, user_id: user.id, created_at: ctx.now().toISOString(),
   });
   await b.commit();

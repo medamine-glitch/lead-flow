@@ -33,8 +33,8 @@ async function setup() {
 describe('supplier settlement', () => {
   it('profit = prix final - (dalles x 19.2 + plinthes x 7 + coins x 5 + livraison) + avance, -20% if TTC', () => {
     expect(supplierProfit({ tiles: 200, plinthes: 10, angles: 4, delivery: 150, price: 6000 }, DEFAULT_PRODUCT_COSTS)).toMatchObject({ cost: 3840 + 70 + 20 + 150, profit: 1920 });
-    expect(supplierProfit({ tiles: 200, plinthes: 10, angles: 4, delivery: 150, price: 6000, advance: 80 }, DEFAULT_PRODUCT_COSTS)).toMatchObject({ profit: 2000, tva: 0 });
-    expect(supplierProfit({ tiles: 200, plinthes: 10, angles: 4, delivery: 150, price: 6000, advance: 80, ttc: true }, DEFAULT_PRODUCT_COSTS)).toMatchObject({ profit: 1600, tva: 400 });
+    expect(supplierProfit({ tiles: 200, plinthes: 10, angles: 4, delivery: 150, price: 6000, advance: 80 }, DEFAULT_PRODUCT_COSTS)).toMatchObject({ profit: 2000, tva: 0, ask: 1920 });
+    expect(supplierProfit({ tiles: 200, plinthes: 10, angles: 4, delivery: 150, price: 6000, advance: 80, ttc: true }, DEFAULT_PRODUCT_COSTS)).toMatchObject({ profit: 1600, tva: 400, ask: 1520 });
   });
 
   it('a returned order costs the Sapress fee (25 dh)', () => {
