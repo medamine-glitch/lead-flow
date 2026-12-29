@@ -12,6 +12,7 @@ export interface OrderItems {
   delivery: number;
   price: number; // Prix final
   advance: number;
+  ttc?: boolean; // tva column: oui / yes / an amount
 }
 
 export interface ProductCosts {

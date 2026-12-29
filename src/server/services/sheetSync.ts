@@ -24,8 +24,8 @@ export interface OrderState {
 }
 export interface SubState { h: string; status: string; lead: string }
 export interface SyncState { orders: Record<string, OrderState>; landing: Record<string, SubState>; /** rules version; older states get every order recomputed once, silently */ v?: number; /** last time the Drive version history was read (ISO) */ ra?: string }
-/** Bump when the money/product rules change so existing orders are recomputed (v2: mafloor prix includes livraison, products). */
-export const SYNC_RULES_VERSION = 2;
+/** Bump when the money/product rules change so existing orders are recomputed (v2: mafloor prix includes livraison, products; v3: TTC flag on items). */
+export const SYNC_RULES_VERSION = 3;
 
 export interface SyncOptions {
   store: Store;
@@ -249,7 +249,9 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
       for (const c of colours) { const q = pieces(cell(r, c.i)); if (q) colorPieces[c.n.toLowerCase()] = q; }
       const angles = pieces(cell(r, C.coin));
       const plinthes = cell(r, C.bande) ? pieces(cell(r, C.bande)) : Math.max(pieces(cell(r, C.plinthe)) - angles, 0);
-      const items = { tiles: pieces(cell(r, C.qty)), colors: colorPieces, plinthes, angles, mafloor, delivery: livraison, price, advance };
+      // TTC order: the tva column says oui/yes/ttc or holds the TVA amount
+      const isTtc = ttc || /^(OUI|YES|TTC)/.test(up(cell(r, C.tva)));
+      const items = { tiles: pieces(cell(r, C.qty)), colors: colorPieces, plinthes, angles, mafloor, delivery: livraison, price, advance, ttc: isTtc };
       const method = payMethod(cell(r, C.payMode));
       const payNote = isWon ? (advance ? `Prix final ${price} + avance ${advance}` : '') : 'Avance';
 

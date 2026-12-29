@@ -6,6 +6,7 @@ import type { Deal, Expense, Payment, RecurringExpense, Settings } from '@shared
 import { EXPENSE_CATEGORIES, EXPENSE_LABELS } from '@shared/types';
 import type { ProductCosts, ProductStats } from '@shared/products';
 import { RangePicker, useRange } from '@/components/RangePicker';
+import { SupplierSettle } from '@/components/finance/SupplierSettle';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -73,6 +74,7 @@ export default function Finance() {
           <Tabs defaultValue="products">
             <TabsList className="flex-wrap">
               <TabsTrigger value="products">Produits</TabsTrigger>
+              <TabsTrigger value="supplier">Règlement Mafloor</TabsTrigger>
               <TabsTrigger value="deals">{t('finance.deals')} ({data.deals.length})</TabsTrigger>
               <TabsTrigger value="payments">{t('finance.payments')} ({data.payments.length})</TabsTrigger>
               <TabsTrigger value="expenses">{t('finance.expenses')} ({groupExpenses(data.expenses).length})</TabsTrigger>
@@ -80,6 +82,9 @@ export default function Finance() {
             </TabsList>
             <TabsContent value="products">
               <Products p={data.products} />
+            </TabsContent>
+            <TabsContent value="supplier">
+              <SupplierSettle />
             </TabsContent>
             <TabsContent value="deals">
               <Table head={['Date', 'Lead', 'Title', 'Status', t('finance.amount'), t('finance.paid'), t('finance.balance')]}>

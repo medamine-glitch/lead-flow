@@ -72,6 +72,19 @@ describe('orders TVA', () => {
   it('uses the amount written in the tva column', async () => expect(await run('260')).toBe(260));
   it('"oui" or any text is ignored (only a number counts)', async () => expect(await run('oui')).toBe(0));
   it('empty or 0 means no TVA', async () => expect(await run('0')).toBe(0));
+  it('marks the order TTC when the tva column says oui / yes / an amount', async () => {
+    const ttcOf = async (tva: string) => {
+      const store = await setup();
+      const rows = [OH, ['05/12/2026', 'Asaad', '0669399959', 'Fes', '', '', '260', tva, '7384', '8424', 'Confirmer', 'X1']];
+      await syncSheets({ store, ordersClient: fakeClient(rows), ordersTab: 'Feuille 1', landingClient: null, landingTab: '', state: { orders: {}, landing: {} }, now: new Date('2026-12-16T10:00:00Z') });
+      return ((await store.list('deals'))[0].items as { ttc?: boolean }).ttc;
+    };
+    expect(await ttcOf('oui')).toBe(true);
+    expect(await ttcOf('Yes')).toBe(true);
+    expect(await ttcOf('260')).toBe(true);
+    expect(await ttcOf('')).toBe(false);
+    expect(await ttcOf('0')).toBe(false);
+  });
 });
 
 describe('orders products (rules v2)', () => {
@@ -81,8 +94,8 @@ describe('orders products (rules v2)', () => {
     const state: SyncState = { orders: {}, landing: {} };
     const rows = [OH, ['05/12/2026', 'Mohamed', '0699352569', 'Casa', '126', '312', '', '1500', '70', '', '6000', '7340', 'Confirmer', 'R1', '57 m + 57 f (2 gratuit)', '12', '132', '76', '104']];
     const res = await syncSheets({ store, ordersClient: fakeClient(rows), ordersTab: 'Feuille 1', landingClient: null, landingTab: '', state, now: new Date('2026-12-16T10:00:00Z') });
-    expect(res.summary).toContain('rules v2');
-    expect(state.v).toBe(2);
+    expect(res.summary).toContain('rules v3');
+    expect(state.v).toBe(3);
     const exp = await store.list('expenses');
     const sum = (cat: string) => exp.filter((e) => e.category === cat).reduce((a, e) => a + e.amount, 0);
     expect(sum('mafloor')).toBe(5930);

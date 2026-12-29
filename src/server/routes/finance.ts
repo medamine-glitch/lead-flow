@@ -43,6 +43,20 @@ financeRoutes.get('/', async (c) => {
   return c.json({ deals, payments, expenses, products, totals: { revenue, expenses: spent, net: revenue - spent, outstanding: outstandingBalance(t.deals, t.payments) } });
 });
 
+/** Supplier (Mafloor) settlement: orders oldest first, which are already paid, and the settlements. */
+financeRoutes.get('/supplier', async (c) => {
+  const { supplierView } = await import('../services/supplier');
+  return c.json(await supplierView(c.var.app));
+});
+financeRoutes.post('/supplier/settle', async (c) => {
+  const { settleOrders } = await import('../services/supplier');
+  return c.json({ settlement: await settleOrders(c.var.app, c.var.user, await c.req.json().catch(() => ({}))) }, 201);
+});
+financeRoutes.post('/supplier/:id/cancel', async (c) => {
+  const { cancelSettlement } = await import('../services/supplier');
+  return c.json({ settlement: await cancelSettlement(c.var.app, c.req.param('id')) });
+});
+
 export const paymentRoutes = router();
 paymentRoutes.use('*', requireAdmin);
 paymentRoutes.post('/', async (c) => {

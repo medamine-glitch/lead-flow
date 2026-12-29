@@ -126,6 +126,16 @@ export const TABS = {
   },
   /** History of the orders sheet (Feuille 1): every row added, edited or removed, the cells that changed (old ->
    *  new) and who edited the sheet around that time (Google Drive version history). Written by the sheet sync. */
+  /** Supplier (Mafloor) settlements: each row = one time the supplier paid our profit for a list of orders (deals).
+   *  An order is settled when its deal id is in a row that is not cancelled. */
+  supplier_settlements: {
+    key: 'id',
+    appendOnly: false,
+    cols: {
+      id: 's', deal_ids: 'j', orders: 'n', sold: 'n', cost: 'n', profit: 'n', note: 's', cancelled: 'b', user_id: 's',
+      created_at: 'd',
+    },
+  },
   sheet_changes: {
     key: 'id',
     appendOnly: true,
