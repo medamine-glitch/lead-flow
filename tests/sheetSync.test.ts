@@ -94,8 +94,8 @@ describe('orders products (rules v2)', () => {
     const state: SyncState = { orders: {}, landing: {} };
     const rows = [OH, ['05/12/2026', 'Mohamed', '0699352569', 'Casa', '126', '312', '', '1500', '70', '', '6000', '7340', 'Confirmer', 'R1', '57 m + 57 f (2 gratuit)', '12', '132', '76', '104']];
     const res = await syncSheets({ store, ordersClient: fakeClient(rows), ordersTab: 'Feuille 1', landingClient: null, landingTab: '', state, now: new Date('2026-12-16T10:00:00Z') });
-    expect(res.summary).toContain('rules v4');
-    expect(state.v).toBe(4);
+    expect(res.summary).toContain('rules v5');
+    expect(state.v).toBe(5);
     const exp = await store.list('expenses');
     const sum = (cat: string) => exp.filter((e) => e.category === cat).reduce((a, e) => a + e.amount, 0);
     expect(sum('mafloor')).toBe(5930);
@@ -207,5 +207,10 @@ describe('orders already paid by the supplier (black rows, REF regler) and retur
     expect(res.settled!.map(nameOf).sort()).toEqual(['Ali', 'Badr', 'Chama']);
     const driss = deals.find((d) => nameOf(d.id) === 'Driss')!;
     expect((driss.items as { returned?: boolean }).returned).toBe(true);
+    // a return is not a sale: no revenue, no product cost, only the Sapress fee
+    expect(driss).toMatchObject({ status: 'cancelled', amount: 0 });
+    expect((await store.list('payments')).filter((p) => p.deal_id === driss.id).reduce((a, p) => a + p.amount, 0)).toBe(0);
+    const exp = (await store.list('expenses')).filter((e) => e.note.includes('DM/4'));
+    expect(exp.map((e) => [e.category, e.amount])).toEqual([['delivery', 25]]);
   });
 });

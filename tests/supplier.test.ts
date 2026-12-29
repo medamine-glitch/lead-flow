@@ -23,6 +23,7 @@ async function setup() {
   b.append('deals', deal('d1', '2026-12-01', 'won', 100, 3000) as never);
   b.append('deals', deal('d3', '2026-12-20', 'won', 50, 1500) as never);
   b.append('deals', deal('d4', '2026-12-21', 'open', 50, 1500) as never);
+  b.append('deals', { ...deal('d5', '2026-12-22', 'cancelled', 50, 1500), items: { ...deal('d5', '2026-12-22', 'cancelled', 50, 1500).items, returned: true } } as never);
   await b.commit();
   const admin = (await store.list('users')).find((u) => u.role === 'admin')!;
   const ctx = { store, env: testEnv(), now: () => new Date('2026-12-29T10:00:00Z'), waitUntil: () => {} } as unknown as AppCtx;
@@ -44,18 +45,19 @@ describe('supplier settlement', () => {
     const { ctx } = await setup();
     await ctx.env.KV.put(SHEET_SETTLED_KEY, JSON.stringify({ ids: ['d1', 'd2'], at: '' }));
     const v = await supplierView(ctx);
-    expect(v.orders.map((o) => [o.deal_id, o.settlement])).toEqual([['d1', 'sheet'], ['d2', 'sheet'], ['d3', null]]);
+    expect(v.orders.map((o) => [o.deal_id, o.settlement])).toEqual([['d1', 'sheet'], ['d2', 'sheet'], ['d3', null], ['d5', null]]);
   });
 
   it('lists confirmed orders oldest first, settles them and can undo', async () => {
     const { ctx, user } = await setup();
     let v = await supplierView(ctx);
-    expect(v.orders.map((o) => o.deal_id)).toEqual(['d1', 'd2', 'd3']);
+    expect(v.orders.map((o) => o.deal_id)).toEqual(['d1', 'd2', 'd3', 'd5']);
+    expect(v.orders[3].profit).toBe(-25);
     expect(v.orders[0].profit).toBe(3000 - 1920);
     const s = await settleOrders(ctx, user, { deal_ids: ['d1', 'd2'], note: 'espèces' });
     expect(s.profit).toBe(1080 + 1920);
     v = await supplierView(ctx);
-    expect(v.orders.filter((o) => !o.settlement).map((o) => o.deal_id)).toEqual(['d3']);
+    expect(v.orders.filter((o) => !o.settlement).map((o) => o.deal_id)).toEqual(['d3', 'd5']);
     await expect(settleOrders(ctx, user, { deal_ids: ['d2'] })).rejects.toThrow(/deja reglee/);
     await expect(settleOrders(ctx, user, { deal_ids: ['d4'] })).rejects.toThrow(/non confirmee/);
     await cancelSettlement(ctx, s.id);

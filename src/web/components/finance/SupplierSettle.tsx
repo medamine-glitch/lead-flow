@@ -21,6 +21,26 @@ interface SupplierData { costs: { tile: number; plinthe: number; angle: number; 
 
 const n = (v: number) => v.toLocaleString('fr-FR', { maximumFractionDigits: 2 });
 
+/** Finance header: total profit to ask the supplier for (all unpaid orders, whatever the period). */
+export function SupplierOwed({ onOpen }: { onOpen: () => void }) {
+  const { data } = useQuery({ queryKey: ['supplier'], queryFn: () => api<SupplierData>('/finance/supplier') });
+  if (!data) return null;
+  const pending = data.orders.filter((o) => !o.settlement);
+  const total = pending.reduce((a, o) => a + o.profit, 0);
+  return (
+    <button type="button" onClick={onOpen} className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-emerald-200 bg-emerald-50 px-5 py-4 text-start transition-colors hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/30">
+      <div>
+        <p className="text-xs text-emerald-800 dark:text-emerald-300">Profit à demander à Mafloor (toutes les commandes non réglées)</p>
+        <p className="tabular text-3xl font-semibold text-emerald-700 dark:text-emerald-400">{money(total)}</p>
+      </div>
+      <p className="text-sm text-emerald-900/80 dark:text-emerald-200/80">
+        {pending.length} commande(s){pending[0] ? ` · à partir de ${pending[0].lead_name} (${dateOnly(pending[0].date)})` : ''}
+      </p>
+      <span className="ms-auto text-sm font-medium text-emerald-800 underline-offset-2 hover:underline dark:text-emerald-300">Voir le détail →</span>
+    </button>
+  );
+}
+
 /** Finance › Règlement Mafloor: what the supplier still owes us, order by order, and the settlements already done. */
 export function SupplierSettle() {
   const qc = useQueryClient();
@@ -30,6 +50,7 @@ export function SupplierSettle() {
   const [note, setNote] = useState('');
   const [showAll, setShowAll] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
+  const [anchor, setAnchor] = useState<number | null>(null);
 
   const pending = useMemo(() => (data?.orders ?? []).filter((o) => !o.settlement), [data]);
   const lastSettled = useMemo(() => [...(data?.orders ?? [])].reverse().find((o) => o.settlement), [data]);
@@ -54,7 +75,20 @@ export function SupplierSettle() {
 
   if (isLoading || !data) return <Skeleton className="h-64" />;
   const { costs } = data;
-  const toggle = (id: string) => setSel((s) => { const x = new Set(s); x.has(id) ? x.delete(id) : x.add(id); return x; });
+  // click = tick / untick one order; Shift + click = the whole range from the last clicked order
+  const toggle = (i: number, shift: boolean) => {
+    const id = pending[i].deal_id;
+    setSel((s) => {
+      const x = new Set(s);
+      if (shift && anchor !== null) {
+        const on = !s.has(id);
+        for (let k = Math.min(anchor, i); k <= Math.max(anchor, i); k++) on ? x.add(pending[k].deal_id) : x.delete(pending[k].deal_id);
+      } else x.has(id) ? x.delete(id) : x.add(id);
+      return x;
+    });
+    setAnchor(i);
+  };
+  const allOn = pending.length > 0 && pending.every((o) => sel.has(o.deal_id));
   const upTo = (i: number) => setSel(new Set(pending.slice(0, i + 1).map((o) => o.deal_id)));
   const list = showAll ? data.orders : pending;
   const copy = () => {
@@ -97,13 +131,15 @@ export function SupplierSettle() {
         </div>
         <p className="mb-2 text-xs text-muted-foreground">
           Déjà réglées automatiquement : les commandes au-dessus de la dernière ligne noire de la feuille et celles avec REF « Régler ».
-          Pour les autres, cochez-les ou cliquez « jusqu'ici ». Un « Retour » compte −{n(data.costs.return_fee)} dh (Sapress).
+          Pour les autres : cliquez sur les lignes (Maj + clic pour toute une plage, la case en haut pour tout), ou « jusqu'ici ». Un « Retour » compte −{n(data.costs.return_fee)} dh (Sapress).
         </p>
         <div className="overflow-x-auto">
           <table className="tabular w-full min-w-[900px] text-sm">
             <thead className="text-xs text-muted-foreground">
               <tr>
-                <th className="w-8" />
+                <th className="w-8">
+                  <input type="checkbox" aria-label="Tout sélectionner" title="Tout sélectionner" checked={allOn} onChange={() => setSel(allOn ? new Set() : new Set(pending.map((o) => o.deal_id)))} />
+                </th>
                 <th className="py-1.5 text-start font-medium">Date</th>
                 <th className="text-start font-medium">Client</th>
                 <th className="text-end font-medium">Dalles</th>
@@ -122,10 +158,14 @@ export function SupplierSettle() {
               {list.map((o) => {
                 const i = pending.indexOf(o);
                 return (
-                  <tr key={o.deal_id} className={`border-t ${o.settlement ? 'text-muted-foreground' : ''} ${sel.has(o.deal_id) ? 'bg-emerald-50 dark:bg-emerald-950/30' : ''}`}>
+                  <tr
+                    key={o.deal_id}
+                    className={`border-t select-none ${o.settlement ? 'text-muted-foreground' : 'cursor-pointer hover:bg-muted/40'} ${sel.has(o.deal_id) ? 'bg-emerald-50 dark:bg-emerald-950/30' : ''}`}
+                    onClick={(e) => { if (!o.settlement && !(e.target as HTMLElement).closest('button')) toggle(i, e.shiftKey); }}
+                  >
                     <td className="py-1.5">
                       {o.settlement ? <span title={o.settlement === 'sheet' ? 'Réglé selon la feuille (ligne noire ou REF « régler »)' : 'Réglé dans l’app'}><Check className="size-4 text-emerald-600" aria-label="Réglé" /></span> : (
-                        <input type="checkbox" aria-label={`Régler ${o.lead_name}`} checked={sel.has(o.deal_id)} onChange={() => toggle(o.deal_id)} />
+                        <input type="checkbox" aria-label={`Régler ${o.lead_name}`} checked={sel.has(o.deal_id)} onChange={() => {}} />
                       )}
                     </td>
                     <td className="whitespace-nowrap">{dateOnly(o.date)}</td>

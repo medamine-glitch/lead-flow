@@ -11,7 +11,7 @@ import { normalizePhone } from '../../shared/phone';
 import type { Lead, Outcome } from '../../shared/types';
 import { getAccessToken } from '../google/auth';
 import { SheetsClient } from '../google/sheets';
-import type { AppCtx } from '../context';
+import { loadSettings, type AppCtx } from '../context';
 import type { Env } from '../env';
 import { editorsBetween, type Editor } from '../google/drive';
 import { notify, type PushJob } from './notify';
@@ -24,8 +24,8 @@ export interface OrderState {
 }
 export interface SubState { h: string; status: string; lead: string }
 export interface SyncState { orders: Record<string, OrderState>; landing: Record<string, SubState>; /** rules version; older states get every order recomputed once, silently */ v?: number; /** last time the Drive version history was read (ISO) */ ra?: string }
-/** Bump when the money/product rules change so existing orders are recomputed (v2: mafloor prix includes livraison, products; v3: TTC flag on items; v4: Retour flag). */
-export const SYNC_RULES_VERSION = 4;
+/** Bump when the money/product rules change so existing orders are recomputed (v2: mafloor prix includes livraison, products; v3: TTC flag on items; v4: Retour flag; v5: Retour out of finance). */
+export const SYNC_RULES_VERSION = 5;
 
 export interface SyncOptions {
   store: Store;
@@ -38,6 +38,8 @@ export interface SyncOptions {
   state: SyncState;
   dry?: boolean;
   now?: Date;
+  /** what a returned order (statut livraison "Retour") costs us at Sapress, dh (default 25) */
+  returnFee?: number;
   /** who edited the orders spreadsheet between two times (Drive version history); optional */
   editors?: (since: string, until: string) => Promise<Editor[]>;
 }
@@ -206,7 +208,10 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
       const phone = normalizePhone(raw) ?? '';
       const at = toIso(cell(r, C.date), false) || now;
       const day = at.slice(0, 10);
-      const isWon = up(cell(r, C.orderStatus)).startsWith('CONFIRM');
+      const confirmed = up(cell(r, C.orderStatus)).startsWith('CONFIRM');
+      // sent back to the warehouse: no sale, only the Sapress return fee
+      const returned = up(cell(r, C.deliveryStatus)).startsWith('RETOUR');
+      const isWon = confirmed && !returned;
       const price = num(r, C.finalPrice) || num(r, C.total);
       const advance = num(r, C.advance), mafloor = num(r, C.mafloor), livraison = num(r, C.delivery);
       const ttc = num(r, C.tva) > 0; // the tva column holds the TVA amount (empty or 0 = no TVA)
@@ -229,6 +234,9 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
           profit = amount - (mafloor || livraison);
           if (ttc) { exp.tva = round2(num(r, C.tva)); profit -= exp.tva; }
         }
+      } else if (returned) {
+        exp.delivery = round2(opts.returnFee ?? 25);
+        profit = -exp.delivery;
       } else payAmount = advance;
 
       const cols = colours.map((c) => (cell(r, c.i) ? `${c.n.toLowerCase()} ${cell(r, c.i)}` : '')).filter(Boolean).join(', ');
@@ -246,6 +254,7 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
         livraison && `Livraison: ${livraison} MAD`,
         ttc && `TVA: ${num(r, C.tva)} MAD`,
         profit !== null && `Profit ${ttc ? 'TTC' : 'HT'}: ${round2(profit)} MAD`,
+        returned && `RETOUR: frais Sapress ${exp.delivery} MAD (pas de vente)`,
         cell(r, C.orderStatus) && `Statut: ${cell(r, C.orderStatus)}`,
         cell(r, C.deliveryStatus) && `Livraison statut: ${cell(r, C.deliveryStatus)}`,
         cell(r, C.payMode) && `Paiement: ${cell(r, C.payMode)}`,
@@ -256,7 +265,6 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
       const plinthes = cell(r, C.bande) ? pieces(cell(r, C.bande)) : Math.max(pieces(cell(r, C.plinthe)) - angles, 0);
       // TTC order: the tva column says oui/yes/ttc or holds the TVA amount
       const isTtc = ttc || /^(OUI|YES|TTC)/.test(up(cell(r, C.tva)));
-      const returned = up(cell(r, C.deliveryStatus)).startsWith('RETOUR');
       const items = { tiles: pieces(cell(r, C.qty)), colors: colorPieces, plinthes, angles, mafloor, delivery: livraison, price, advance, ttc: isTtc, returned };
       const method = payMethod(cell(r, C.payMode));
       const payNote = isWon ? (advance ? `Prix final ${price} + avance ${advance}` : '') : 'Avance';
@@ -278,10 +286,10 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
           patchLead(lead.code, patch);
         }
         const deal = b.append('deals', {
-          id: newId('dl_'), lead_code: lead.code, title: ref ? `Commande ${ref}` : 'Commande', amount, status: isWon ? 'won' : 'open',
+          id: newId('dl_'), lead_code: lead.code, title: ref ? `Commande ${ref}` : 'Commande', amount: returned ? 0 : amount, status: returned ? 'cancelled' : isWon ? 'won' : 'open',
           user_id: admin.id, campaign: '', source: lead.source, won_at: isWon ? at : '', created_at: at, updated_at: now, items,
         });
-        const st: OrderState = { h, lead: lead.code, deal: deal.id, amount, won: isWon, paid: 0, exp: {}, c: snap, l: lineNo };
+        const st: OrderState = { h, lead: lead.code, deal: deal.id, amount: returned ? 0 : amount, won: isWon, paid: 0, exp: {}, c: snap, l: lineNo };
         history.push({ kind: 'added', key, line: lineNo, lead: lead.code, label: labelOf(snap), changes: Object.entries(snap).map(([col, v]) => ({ col, old: '', new: v })) });
         book(st, payAmount, exp, method, payNote, at, day, who, '');
         b.append('notes', { id: newId('n_'), lead_code: lead.code, user_id: admin.id, body: noteBody, created_at: at });
@@ -291,13 +299,13 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
       } else {
         // edited order: update what it produced (compare BEFORE prev.h is overwritten below)
         const edited = prev.h !== h;
-        b.update('deals', prev.deal, { amount, status: isWon ? 'won' : 'open', title: ref ? `Commande ${ref}` : 'Commande', won_at: isWon ? at : '', updated_at: now, items });
+        b.update('deals', prev.deal, { amount: returned ? 0 : amount, status: returned ? 'cancelled' : isWon ? 'won' : 'open', title: ref ? `Commande ${ref}` : 'Commande', won_at: isWon ? at : '', updated_at: now, items });
         book(prev, payAmount, exp, method, payNote, at, day, who, `Correction feuille (ligne ${lineNo}): `);
         if (edited) b.append('notes', { id: newId('n_'), lead_code: prev.lead, user_id: admin.id, body: `Mise a jour depuis la feuille\n${noteBody}`, created_at: now });
         const lead = leadByCode.get(prev.lead);
         if (lead && isWon && !prev.won && lead.stage !== 'won') patchLead(lead.code, { stage: 'won', last_outcome: 'became_client', next_followup_at: '', lost_reason: '' });
         if (edited) history.push({ kind: 'edited', key, line: lineNo, lead: prev.lead, label: labelOf(snap), changes: prev.c ? diffCells(prev.c, snap) : null });
-        Object.assign(prev, { h, amount, won: isWon, c: snap, l: lineNo });
+        Object.assign(prev, { h, amount: returned ? 0 : amount, won: isWon, c: snap, l: lineNo });
         touchedLeads.add(prev.lead);
         if (edited) stats.ordersChanged++;
       }
@@ -521,6 +529,7 @@ export async function runSheetSync(ctx: AppCtx): Promise<string> {
     store: ctx.store,
     ordersClient: env.SYNC_ORDERS_TAB ? client(ordersId) : null,
     ordersTab: env.SYNC_ORDERS_TAB || '',
+    returnFee: (await loadSettings(ctx).catch(() => null))?.product_costs?.return_fee ?? 25,
     landingClient: landingId ? client(landingId) : null,
     landingTab: env.SYNC_LANDING_TAB || 'Sheet1',
     state,

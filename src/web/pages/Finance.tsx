@@ -6,7 +6,7 @@ import type { Deal, Expense, Payment, RecurringExpense, Settings } from '@shared
 import { EXPENSE_CATEGORIES, EXPENSE_LABELS } from '@shared/types';
 import type { ProductCosts, ProductStats } from '@shared/products';
 import { RangePicker, useRange } from '@/components/RangePicker';
-import { SupplierSettle } from '@/components/finance/SupplierSettle';
+import { SupplierOwed, SupplierSettle } from '@/components/finance/SupplierSettle';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -32,6 +32,7 @@ export default function Finance() {
   const { preset, range, setPreset } = useRange();
   const openLead = useOpenLead();
   const [addExpense, setAddExpense] = useState(false);
+  const [tab, setTab] = useState('products');
   const qc = useQueryClient();
   const { data, isLoading } = useQuery({ queryKey: ['finance', range], queryFn: () => api<FinanceData>(`/finance?from=${range.from}&to=${range.to}`) });
   const reverse = useMutation({
@@ -70,8 +71,9 @@ export default function Finance() {
               </Card>
             ))}
           </div>
+          <SupplierOwed onOpen={() => setTab('supplier')} />
           <ExpenseBreakdown expenses={data.expenses} />
-          <Tabs defaultValue="products">
+          <Tabs value={tab} onValueChange={setTab}>
             <TabsList className="flex-wrap">
               <TabsTrigger value="products">Produits</TabsTrigger>
               <TabsTrigger value="supplier">Règlement Mafloor</TabsTrigger>

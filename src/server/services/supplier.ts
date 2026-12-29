@@ -65,7 +65,7 @@ export async function supplierView(ctx: AppCtx) {
   for (const id of fromSheet?.ids ?? []) settledBy.set(id, 'sheet');
   for (const s of settlements) if (!s.cancelled) for (const id of (s.deal_ids as string[]) ?? []) settledBy.set(id, s.id);
   const orders: SupplierOrder[] = t.deals
-    .filter((d) => d.status === 'won' && d.items && typeof d.items === 'object')
+    .filter((d) => d.items && typeof d.items === 'object' && (d.status === 'won' || (d.status === 'cancelled' && (d.items as Partial<OrderItems>).returned)))
     .map((d) => {
       const p = supplierProfit(d.items as Partial<OrderItems>, costs);
       const warning = p.returned ? 'retour' : !p.price ? 'pas de prix final' : !p.tiles && !p.plinthes && !p.angles ? 'pas de quantite' : p.profit < 0 ? 'profit negatif' : '';
