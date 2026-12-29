@@ -406,9 +406,13 @@ function Integrations({ data }: { data: SettingsData }) {
             variant="outline"
             className="mt-1 self-start"
             onClick={() =>
-              api<{ ok: boolean; number?: string; name?: string; quality?: string; status?: string; error?: string }>('/settings/whatsapp-test', { method: 'POST' }).then((r) =>
-                r.ok ? toast.success(`WhatsApp OK: ${r.number} · ${r.name}${r.quality ? ` · qualité ${r.quality}` : ''}${r.status ? ` · ${r.status}` : ''}`, { duration: 10000 }) : toast.error(`WhatsApp: ${r.error}`, { duration: 15000 }),
-              )
+              api<{ ok: boolean; number?: string; name?: string; quality?: string; status?: string; error?: string; subscribed?: string[]; subscribedNow?: boolean; subscribeError?: string; lastHook?: { at: string; signature: boolean } | null }>('/settings/whatsapp-test', { method: 'POST' }).then((r) => {
+                const hook = r.lastHook ? `Dernier message reçu de Meta: ${new Date(r.lastHook.at).toLocaleString()}${r.lastHook.signature ? '' : ' (signature refusée: vérifier WHATSAPP_APP_SECRET)'}` : 'Aucun message reçu de Meta pour l’instant';
+                const sub = r.subscribeError ? `Abonnement webhook: erreur ${r.subscribeError}` : r.subscribedNow ? 'Abonnement webhook: activé maintenant ✓' : r.subscribed ? `Abonné: ${r.subscribed.join(', ') || 'aucune app'}` : '';
+                const desc = [sub, hook].filter(Boolean).join(' · ');
+                if (r.ok) toast.success(`WhatsApp OK: ${r.number} · ${r.name}${r.quality ? ` · qualité ${r.quality}` : ''}`, { description: desc, duration: 20000 });
+                else toast.error(`WhatsApp: ${r.error}`, { description: hook, duration: 20000 });
+              })
             }
           >
             Test WhatsApp

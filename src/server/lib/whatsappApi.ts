@@ -102,17 +102,51 @@ export function whatsappConfigured(env: Env): boolean {
 }
 
 /** Admin check: can the token reach the phone number? Returns Meta's view of the number. */
-export async function whatsappCheck(env: Env): Promise<{ ok: true; number: string; name: string; quality: string; status: string } | { ok: false; error: string }> {
-  if (!whatsappConfigured(env)) return { ok: false, error: 'token or phone number id missing' };
+export interface WhatsappCheck {
+  ok: boolean;
+  error?: string;
+  number?: string;
+  name?: string;
+  quality?: string;
+  status?: string;
+  /** Apps subscribed to the WhatsApp account's webhooks (LeadFlow must be one of them). */
+  subscribed?: string[];
+  subscribedNow?: boolean;
+  subscribeError?: string;
+  /** Last call received from Meta on the webhook. */
+  lastHook?: { at: string; signature: boolean } | null;
+}
+
+/** Admin check: can the token reach the phone number, is the WhatsApp account subscribed to the app (subscribes it
+ *  if not: without that Meta delivers messages to the number but never calls the webhook), last webhook received. */
+export async function whatsappCheck(env: Env): Promise<WhatsappCheck> {
+  const lastHook = (await env.KV.get('wa:last_hook', 'json').catch(() => null)) as WhatsappCheck['lastHook'];
+  if (!whatsappConfigured(env)) return { ok: false, error: 'token or phone number id missing', lastHook };
+  const r: WhatsappCheck = { ok: true, lastHook };
   try {
     const d = await call<{ display_phone_number?: string; verified_name?: string; quality_rating?: string; code_verification_status?: string; name_status?: string }>(
       env,
       `/${env.WHATSAPP_PHONE_NUMBER_ID}?fields=display_phone_number,verified_name,quality_rating,code_verification_status,name_status`,
     );
-    return { ok: true, number: d.display_phone_number ?? '', name: d.verified_name ?? '', quality: d.quality_rating ?? '', status: [d.code_verification_status, d.name_status].filter(Boolean).join(' / ') };
+    Object.assign(r, { number: d.display_phone_number ?? '', name: d.verified_name ?? '', quality: d.quality_rating ?? '', status: [d.code_verification_status, d.name_status].filter(Boolean).join(' / ') });
   } catch (e) {
-    return { ok: false, error: (e as Error).message };
+    return { ok: false, error: (e as Error).message, lastHook };
   }
+  if (env.WHATSAPP_BUSINESS_ACCOUNT_ID) {
+    const path = `/${env.WHATSAPP_BUSINESS_ACCOUNT_ID}/subscribed_apps`;
+    try {
+      const list = async () => (await call<{ data: { whatsapp_business_api_data?: { name?: string; id?: string } }[] }>(env, path)).data.map((a) => a.whatsapp_business_api_data?.name || a.whatsapp_business_api_data?.id || '?');
+      r.subscribed = await list();
+      if (!r.subscribed.length) {
+        await call(env, path, { method: 'POST' });
+        r.subscribedNow = true;
+        r.subscribed = await list();
+      }
+    } catch (e) {
+      r.subscribeError = (e as Error).message;
+    }
+  }
+  return r;
 }
 
 function graph(env: Env): string {

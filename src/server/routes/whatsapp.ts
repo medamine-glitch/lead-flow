@@ -19,6 +19,8 @@ webhookRoutes.get('/whatsapp', (c) => {
 webhookRoutes.post('/whatsapp', async (c) => {
   const raw = await c.req.text();
   const ok = await verifyMetaSignature(c.env.WHATSAPP_APP_SECRET ?? '', raw, c.req.header('x-hub-signature-256'));
+  // remember the last call from Meta (shown by Settings > Test WhatsApp)
+  c.var.app.waitUntil(c.env.KV.put('wa:last_hook', JSON.stringify({ at: new Date().toISOString(), signature: ok, size: raw.length }), { expirationTtl: 30 * 86400 }).catch(() => {}));
   if (!ok) return c.text('invalid signature', 401);
   let payload: unknown;
   try {
