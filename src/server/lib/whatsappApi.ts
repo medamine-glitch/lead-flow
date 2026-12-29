@@ -115,6 +115,25 @@ export interface WhatsappCheck {
   subscribeError?: string;
   /** Last call received from Meta on the webhook. */
   lastHook?: { at: string; signature: boolean } | null;
+  /** WhatsApp Business account that really owns the phone number (found from the token), when the saved one differs. */
+  wabaId?: string;
+  wabaSaved?: string;
+}
+
+/** WhatsApp Business account ids the token can manage (from Meta's debug_token), and the one owning our number. */
+async function findWaba(env: Env): Promise<{ ids: string[]; owner: string }> {
+  const t = waToken(env);
+  const dbg = await call<{ data?: { granular_scopes?: { scope: string; target_ids?: string[] }[] } }>(env, `/debug_token?input_token=${encodeURIComponent(t)}`);
+  const ids = [...new Set((dbg.data?.granular_scopes ?? []).filter((s) => s.scope.startsWith('whatsapp_business')).flatMap((s) => s.target_ids ?? []))];
+  for (const id of ids) {
+    try {
+      const nums = await call<{ data: { id: string }[] }>(env, `/${id}/phone_numbers?fields=id`);
+      if (nums.data.some((n) => n.id === env.WHATSAPP_PHONE_NUMBER_ID)) return { ids, owner: id };
+    } catch {
+      /* not readable: try the next one */
+    }
+  }
+  return { ids, owner: '' };
 }
 
 /** Admin check: can the token reach the phone number, is the WhatsApp account subscribed to the app (subscribes it
@@ -132,8 +151,19 @@ export async function whatsappCheck(env: Env): Promise<WhatsappCheck> {
   } catch (e) {
     return { ok: false, error: (e as Error).message, lastHook };
   }
-  if (env.WHATSAPP_BUSINESS_ACCOUNT_ID) {
-    const path = `/${env.WHATSAPP_BUSINESS_ACCOUNT_ID}/subscribed_apps`;
+  let waba = env.WHATSAPP_BUSINESS_ACCOUNT_ID ?? '';
+  try {
+    const found = await findWaba(env);
+    if (found.owner && found.owner !== waba) {
+      r.wabaId = found.owner;
+      r.wabaSaved = waba;
+      waba = found.owner;
+    } else if (!found.owner && found.ids.length) r.wabaId = `? (${found.ids.join(', ')})`;
+  } catch {
+    /* keep the saved id */
+  }
+  if (waba) {
+    const path = `/${waba}/subscribed_apps`;
     try {
       const list = async () => (await call<{ data: { whatsapp_business_api_data?: { name?: string; id?: string } }[] }>(env, path)).data.map((a) => a.whatsapp_business_api_data?.name || a.whatsapp_business_api_data?.id || '?');
       r.subscribed = await list();
