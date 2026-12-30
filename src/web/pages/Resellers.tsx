@@ -1,12 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BellRing, KeyRound, List, PhoneCall, Plus, RefreshCw, Search, Store, Upload } from 'lucide-react';
+import { BellRing, KeyRound, List, Phone, PhoneCall, Plus, RefreshCw, Search, Settings2, Store, Upload } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Prospection, type CallInfo } from '@/components/resellers/Prospection';
 import { toast } from 'sonner';
 import { formatPhone } from '@shared/phone';
 import { ImportDialog } from '@/components/resellers/ImportDialog';
-import { CATEGORY_LABEL, categoryOfRow, ResellerForm, STATUS_COLOR, STATUS_LABEL, type ResellerRow } from '@/components/resellers/ResellerForm';
+import { CATEGORY_LABEL, categoryOfRow, ResellerForm, resellerName, StatusBadge, StatusEditor, WhatsAppButton, type ResellerRow, type RStatus } from '@/components/resellers/ResellerForm';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -33,6 +33,7 @@ interface ListData {
   resellers: (ResellerRow & { stats: ResellerStats; lead: CallInfo | null })[];
   totals: { count: number; active: number; orders: number; revenue: number; profit: number };
   alert_days: number;
+  statuses: RStatus[];
 }
 
 export function sinceLabel(days: number | null) {
@@ -52,6 +53,9 @@ export default function Resellers() {
   const [params, setParams] = useSearchParams();
   const view = params.get('view') === 'prospection' ? 'prospection' : 'list';
   const [importing, setImporting] = useState(false);
+  const [editingStatuses, setEditingStatuses] = useState(false);
+  const navigate = useNavigate();
+  const statuses = data?.statuses ?? [];
 
   const alertDays = useMutation({
     mutationFn: (v: number) => api('/settings', { method: 'PATCH', body: { reseller_alert_days: v } }),
@@ -80,6 +84,7 @@ export default function Resellers() {
     <div className="mx-auto flex max-w-6xl flex-col gap-4">
       <header className="flex flex-wrap items-center gap-2">
         <h1 className="me-auto text-xl font-semibold tracking-tight">Revendeurs & poseurs</h1>
+        <Button variant="outline" onClick={() => setEditingStatuses(true)} disabled={!data}><Settings2 /> Statuts</Button>
         <Button variant="outline" onClick={() => setImporting(true)}><Upload /> Importer</Button>
         <Button onClick={() => setCreating(true)}><Plus /> Nouveau revendeur</Button>
       </header>
@@ -101,7 +106,7 @@ export default function Resellers() {
       {error && <p className="text-sm text-destructive">{(error as Error).message}</p>}
       {isLoading && <Skeleton className="h-64" />}
 
-      {data && view === 'prospection' && <Prospection rows={data.resellers} />}
+      {data && view === 'prospection' && <Prospection rows={data.resellers} statuses={statuses} />}
 
       {data && view === 'list' && (
         <>
@@ -127,7 +132,7 @@ export default function Resellers() {
             </div>
             <Select className="w-auto" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Statut">
               <option value="">Tous les statuts</option>
-              {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              {statuses.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
             </Select>
             <Select className="w-auto" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label="Trier">
               <option value="revenue">Trier : chiffre d'affaires</option>
@@ -152,12 +157,19 @@ export default function Resellers() {
                 {rows.map((r) => {
                   const idle = r.status === 'active' && alert > 0 && r.stats.days_since_order !== null && r.stats.days_since_order >= alert;
                   return (
-                    <Link key={r.id} to={`/resellers/${r.id}`} className="flex flex-col gap-2 px-4 py-3 transition-colors hover:bg-muted/60 sm:flex-row sm:items-center sm:gap-4">
+                    <div
+                      key={r.id}
+                      role="link"
+                      tabIndex={0}
+                      onClick={() => navigate(`/resellers/${r.id}`)}
+                      onKeyDown={(e) => e.key === 'Enter' && navigate(`/resellers/${r.id}`)}
+                      className="flex cursor-pointer flex-col gap-2 px-4 py-3 transition-colors hover:bg-muted/60 sm:flex-row sm:items-center sm:gap-4"
+                    >
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
-                          <span className="truncate font-medium">{r.company || r.name}</span>
+                          <Link to={`/resellers/${r.id}`} onClick={(e) => e.stopPropagation()} className="truncate font-medium hover:underline">{resellerName(r)}</Link>
                           <Badge variant="outline">{CATEGORY_LABEL[categoryOfRow(r)]}</Badge>
-                          <Badge color={STATUS_COLOR[r.status]}>{STATUS_LABEL[r.status] ?? r.status}</Badge>
+                          <StatusBadge statuses={statuses} id={r.status} />
                           {r.portal && <Badge variant="outline" title="Accès au portail"><KeyRound className="size-3" /> portail</Badge>}
                         </div>
                         <p className="truncate text-xs text-muted-foreground">
@@ -170,7 +182,13 @@ export default function Resellers() {
                         <Stat label="Profit" value={money(r.stats.profit, { compact: true })} />
                         <Stat label="Dernière" value={sinceLabel(r.stats.days_since_order)} warn={idle} />
                       </div>
-                    </Link>
+                      <div className="flex shrink-0 gap-1.5">
+                        <Button size="sm" variant="outline" asChild>
+                          <a href={`tel:${r.phone_e164}`} onClick={(e) => e.stopPropagation()} aria-label={`Appeler ${resellerName(r)}`}><Phone /> Appeler</a>
+                        </Button>
+                        <WhatsAppButton phone={r.phone_e164} />
+                      </div>
+                    </div>
                   );
                 })}
               </CardContent>
@@ -179,7 +197,8 @@ export default function Resellers() {
         </>
       )}
 
-      {creating && <ResellerForm onClose={() => setCreating(false)} />}
+      {creating && <ResellerForm statuses={statuses} onClose={() => setCreating(false)} />}
+      {editingStatuses && data && <StatusEditor statuses={statuses} onClose={() => setEditingStatuses(false)} />}
       {importing && <ImportDialog onClose={() => setImporting(false)} />}
     </div>
   );

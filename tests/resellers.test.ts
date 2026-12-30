@@ -103,7 +103,7 @@ describe('resellers', () => {
     const list = await json<{ resellers: { name: string; city: string; price_tile: number; status: string; extra: Record<string, string> }[] }>(await app.request('/api/resellers', authed(admin), env));
     const karim = list.resellers.find((r) => r.name === 'Karim')!;
     expect(karim).toMatchObject({ city: 'Rabat', price_tile: 21.5, extra: { Région: 'Nord' } });
-    expect(list.resellers.find((r) => r.name === 'Nadia')?.status).toBe('prospect');
+    expect(list.resellers.find((r) => r.name === 'Nadia')?.status).toBe('new');
     // importing the same rows again changes nothing
     const again = await json<{ created: number; updated: number; unchanged: number }>(
       await app.request('/api/resellers/import', authed(admin, { method: 'POST', body: JSON.stringify({ rows: rows.slice(0, 2) }) }), env),
@@ -121,7 +121,7 @@ describe('resellers', () => {
     expect(res).toMatchObject({ created: 2, skipped: [] });
     const list = await json<{ resellers: { name: string; category: string; status: string; email: string; phone_e164: string; extra: Record<string, string> }[] }>(await app.request('/api/resellers', authed(admin), env));
     const h = list.resellers.find((r) => r.name === 'Hicham benazzouz')!;
-    expect(h).toMatchObject({ category: 'revendeur', status: 'prospect', email: 'benazzouz.quincaillerie@gmail.com', extra: { 'Autres emails': 'hichambenazzouz1@gmail.com', 'Landline / fax': '05 36 50 19 31' } });
+    expect(h).toMatchObject({ category: 'revendeur', status: 'new', email: 'benazzouz.quincaillerie@gmail.com', extra: { 'Autres emails': 'hichambenazzouz1@gmail.com', 'Landline / fax': '05 36 50 19 31' } });
     const m = list.resellers.find((r) => r.name === 'Mostapha LBAHJA')!;
     expect(m).toMatchObject({ category: 'poseur', phone_e164: '+212712168653' });
   });
@@ -216,7 +216,7 @@ describe('resellers', () => {
 
   it('detail page survives orders with missing or odd dates', async () => {
     const { app, env, admin } = await setup();
-    const r = await createReseller(app, env, admin, { name: 'Karim', phone: '0661000111', status: 'prospect' });
+    const r = await createReseller(app, env, admin, { name: 'Karim', phone: '0661000111', status: 'new' });
     expect((await app.request(`/api/resellers/${r.id}`, authed(admin), env)).status).toBe(200);
     const store = await getStore(env);
     const b = new Batch(store);
@@ -226,6 +226,32 @@ describe('resellers', () => {
     const res = await app.request(`/api/resellers/${r.id}`, authed(admin), env);
     expect(res.status).toBe(200);
     expect((await json<{ stats: { orders: number; revenue: number } }>(res)).stats).toMatchObject({ orders: 2, revenue: 1200 });
+  });
+
+  it('own statuses, optional name, no follow-up reminders', async () => {
+    const { app, env, admin } = await setup();
+    // only the phone is required
+    const r = await createReseller(app, env, admin, { phone: '0661000333' });
+    expect(r).toMatchObject({ name: '', status: 'new' });
+    // statuses come from their own list
+    const bad = await app.request(`/api/resellers/${r.id}`, authed(admin, { method: 'PATCH', body: JSON.stringify({ status: 'interested_x' }) }), env);
+    expect(bad.status).toBe(400);
+    expect((await app.request(`/api/resellers/${r.id}`, authed(admin, { method: 'PATCH', body: JSON.stringify({ status: 'interested' }) }), env)).status).toBe(200);
+    const list = await json<{ statuses: { id: string }[]; resellers: { id: string; status: string }[] }>(await app.request('/api/resellers', authed(admin), env));
+    expect(list.statuses.map((s) => s.id)).toContain('not_interested');
+    expect(list.resellers.find((x) => x.id === r.id)?.status).toBe('interested');
+    // a call on a reseller schedules nothing
+    const call = await app.request(`/api/leads/${r.lead_code}/calls`, authed(admin, { method: 'POST', body: JSON.stringify({ outcome: 'no_answer', note: '' }) }), env);
+    expect(call.status).toBe(201);
+    const store = await getStore(env);
+    expect((await store.list('reminders')).filter((x) => x.lead_code === r.lead_code && x.status === 'open')).toHaveLength(0);
+    expect((await store.get('leads', r.lead_code))?.next_followup_at).toBe('');
+    // old 'prospect' rows read as 'new'
+    const b = new Batch(store);
+    b.update('resellers', r.id, { status: 'prospect' });
+    await b.commit();
+    const again = await json<{ resellers: { id: string; status: string }[] }>(await app.request('/api/resellers', authed(admin), env));
+    expect(again.resellers.find((x) => x.id === r.id)?.status).toBe('new');
   });
 
   it('prices: delivery added per box unless included', () => {

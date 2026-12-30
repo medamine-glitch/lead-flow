@@ -1,10 +1,14 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { MessageCircle, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input, Select, Textarea } from '@/components/ui/input';
+import { waLink } from '@/components/lead/bits';
+import { Badge } from '@/components/ui/badge';
 import { api, ApiError } from '@/lib/api';
+import { cn } from '@/lib/utils';
 
 export interface ResellerRow {
   id: string;
@@ -17,7 +21,7 @@ export interface ResellerRow {
   address: string;
   ice: string;
   lead_code: string;
-  status: 'prospect' | 'active' | 'inactive' | string;
+  status: string;
   category: 'revendeur' | 'poseur' | '' | string;
   price_tile: number;
   price_plinthe: number;
@@ -31,15 +35,91 @@ export interface ResellerRow {
   created_at: string;
 }
 
-export const STATUS_LABEL: Record<string, string> = { prospect: 'Prospect', active: 'Actif', inactive: 'Inactif' };
-export const STATUS_COLOR: Record<string, string> = { prospect: '#6366f1', active: '#16a34a', inactive: '#64748b' };
+/** A revendeur status (their own list, editable by the admin; 'active' = working partner). */
+export interface RStatus {
+  id: string;
+  label: string;
+  color: string;
+}
+
+export function StatusBadge({ statuses, id }: { statuses: RStatus[]; id: string }) {
+  const s = statuses.find((x) => x.id === id);
+  return <Badge color={s?.color ?? '#64748b'}>{s?.label ?? id}</Badge>;
+}
+
+/** Display name: company, contact or phone (name and company are optional). */
+export const resellerName = (r: { company?: string; name?: string; phone_e164?: string; phone_raw?: string }) => r.company || r.name || r.phone_raw || r.phone_e164 || 'Sans nom';
+
+export function WhatsAppButton({ phone, compact, className }: { phone: string; compact?: boolean; className?: string }) {
+  if (!phone) return null;
+  return (
+    <a
+      href={waLink(phone)}
+      target="_blank"
+      rel="noreferrer"
+      onClick={(e) => e.stopPropagation()}
+      title="WhatsApp"
+      aria-label="WhatsApp"
+      className={cn('inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-[#25D366] px-2.5 text-xs font-medium text-white hover:bg-[#1ebe5b] [&_svg]:size-4', className)}
+    >
+      <MessageCircle /> {!compact && 'WhatsApp'}
+    </a>
+  );
+}
+
+/** Admin: rename, recolour, add or remove the revendeur statuses. */
+export function StatusEditor({ statuses, onClose }: { statuses: RStatus[]; onClose: () => void }) {
+  const qc = useQueryClient();
+  const [list, setList] = useState(statuses.map((s) => ({ ...s })));
+  const save = useMutation({
+    mutationFn: () => api('/settings', { method: 'PATCH', body: { reseller_statuses: list.map((s) => ({ ...s, label: s.label.trim() })) } }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['resellers'] });
+      qc.invalidateQueries({ queryKey: ['reseller'] });
+      toast.success('Statuts enregistrés');
+      onClose();
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Échec'),
+  });
+  const set = (i: number, patch: Partial<RStatus>) => setList((l) => l.map((s, j) => (j === i ? { ...s, ...patch } : s)));
+  const add = () => {
+    let id = 'statut_' + Math.random().toString(36).slice(2, 7);
+    while (list.some((s) => s.id === id)) id += '1';
+    setList((l) => [...l, { id, label: '', color: '#6366f1' }]);
+  };
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Statuts des revendeurs</DialogTitle>
+          <DialogDescription>Ces statuts sont propres aux revendeurs et poseurs (pas ceux des clients). « Partenaire actif » sert aux alertes d'inactivité et ne peut pas être supprimé.</DialogDescription>
+        </DialogHeader>
+        <form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+          {list.map((s, i) => (
+            <div key={s.id} className="flex items-center gap-2">
+              <input type="color" value={s.color} onChange={(e) => set(i, { color: e.target.value })} className="h-9 w-10 shrink-0 cursor-pointer rounded border bg-transparent" aria-label="Couleur" />
+              <Input required maxLength={40} value={s.label} onChange={(e) => set(i, { label: e.target.value })} placeholder="Nom du statut" aria-label="Nom du statut" />
+              <Button type="button" variant="ghost" size="icon-sm" disabled={s.id === 'active' || list.length <= 1} onClick={() => setList((l) => l.filter((_, j) => j !== i))} aria-label="Supprimer" title={s.id === 'active' ? 'Statut nécessaire' : 'Supprimer'}>
+                <Trash2 />
+              </Button>
+            </div>
+          ))}
+          <Button type="button" variant="outline" size="sm" className="w-fit" onClick={add} disabled={list.length >= 20}><Plus /> Ajouter un statut</Button>
+          <p className="text-xs text-muted-foreground">Un revendeur dont le statut est supprimé garde l'ancien nom jusqu'à ce que vous le changiez.</p>
+          <Button type="submit" disabled={save.isPending}>Enregistrer</Button>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export const CATEGORY_LABEL: Record<string, string> = { revendeur: 'Revendeur', poseur: 'Poseur' };
 export const categoryOfRow = (r: { category?: string }) => (r.category === 'poseur' ? 'poseur' : 'revendeur');
 
 const n = (s: string) => Number(String(s).replace(',', '.')) || 0;
 
 /** Create or edit a reseller: contact details, status and their own prices. */
-export function ResellerForm({ reseller, onClose }: { reseller?: ResellerRow; onClose: () => void }) {
+export function ResellerForm({ reseller, statuses, onClose }: { reseller?: ResellerRow; statuses: RStatus[]; onClose: () => void }) {
   const qc = useQueryClient();
   const [f, setF] = useState({
     name: reseller?.name ?? '',
@@ -49,7 +129,7 @@ export function ResellerForm({ reseller, onClose }: { reseller?: ResellerRow; on
     city: reseller?.city ?? '',
     address: reseller?.address ?? '',
     ice: reseller?.ice ?? '',
-    status: reseller?.status ?? 'active',
+    status: reseller?.status ?? 'new',
     category: reseller ? categoryOfRow(reseller) : 'revendeur',
     price_tile: reseller?.price_tile ? String(reseller.price_tile) : '',
     price_plinthe: reseller?.price_plinthe ? String(reseller.price_plinthe) : '',
@@ -78,17 +158,18 @@ export function ResellerForm({ reseller, onClose }: { reseller?: ResellerRow; on
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{reseller ? 'Modifier' : 'Nouveau revendeur ou poseur'}</DialogTitle>
-          <DialogDescription>Le téléphone relie le revendeur à ses commandes de la feuille.</DialogDescription>
+          <DialogDescription>Seul le téléphone est obligatoire : il relie le revendeur à ses commandes de la feuille.</DialogDescription>
         </DialogHeader>
         <form className="grid grid-cols-2 gap-3 text-sm" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
-          <Field label="Nom du contact *"><Input required value={f.name} onChange={set('name')} /></Field>
+          <Field label="Nom du contact"><Input value={f.name} onChange={set('name')} placeholder="Facultatif" /></Field>
           <Field label="Société"><Input value={f.company} onChange={set('company')} /></Field>
           <Field label="Téléphone *"><Input required inputMode="tel" value={f.phone} onChange={set('phone')} placeholder="06…" /></Field>
           <Field label="Email (connexion)"><Input type="email" value={f.email} onChange={set('email')} /></Field>
-          <Field label="Ville"><Input value={f.city} onChange={set('city')} /></Field>
+          <Field label="Ville"><Input value={f.city} onChange={set('city')} placeholder="Facultatif" /></Field>
           <Field label="Statut">
             <Select value={f.status} onChange={set('status')}>
-              {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              {statuses.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+              {!statuses.some((s) => s.id === f.status) && <option value={f.status}>{f.status}</option>}
             </Select>
           </Field>
           <Field label="Catégorie">

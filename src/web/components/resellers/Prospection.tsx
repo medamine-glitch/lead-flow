@@ -1,17 +1,17 @@
-import { CalendarClock, ExternalLink, MessageCircle, Phone, PhoneCall, Search } from 'lucide-react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { ExternalLink, Phone, PhoneCall, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { toast } from 'sonner';
 import { formatPhone } from '@shared/phone';
-import { useQuickLog } from '@/components/lead/QuickLogContext';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input, Select } from '@/components/ui/input';
 import { EmptyState } from '@/components/ui/misc';
-import { useBoot } from '@/hooks/useBoot';
 import { useOpenLead } from '@/hooks/useLeads';
-import { dateOnly, relative } from '@/lib/format';
+import { api, ApiError } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import { CATEGORY_LABEL, categoryOfRow, type ResellerRow } from './ResellerForm';
+import { CATEGORY_LABEL, categoryOfRow, resellerName, WhatsAppButton, type ResellerRow, type RStatus } from './ResellerForm';
 
 export interface CallInfo {
   code: string;
@@ -28,38 +28,28 @@ export interface CallInfo {
 }
 type Row = ResellerRow & { lead: CallInfo | null };
 
-const NOT_REACHED = new Set(['no_answer', 'wrong_number']);
-const endOfToday = () => {
-  const d = new Date();
-  d.setHours(23, 59, 59, 999);
-  return d.getTime();
-};
-
-type Group = 'today' | 'never' | 'later' | 'interested' | 'done' | 'all';
-
-/** Who to call, what happened, what's next: the calling plan for the contacts met at a trade show (SIB 2026). */
-export function Prospection({ rows }: { rows: Row[] }) {
-  const boot = useBoot();
-  const { openQuickLog, startCall } = useQuickLog();
+/**
+ * Revendeurs / poseurs to contact (e.g. met at SIB 2026), grouped by their own status.
+ * No reminders here: you call or WhatsApp them and set their status.
+ */
+export function Prospection({ rows, statuses }: { rows: Row[]; statuses: RStatus[] }) {
+  const qc = useQueryClient();
   const openLead = useOpenLead();
-  const [group, setGroup] = useState<Group>('today');
+  const [group, setGroup] = useState(statuses[0]?.id ?? 'all');
   const [q, setQ] = useState('');
   const [city, setCity] = useState('');
   const [category, setCategory] = useState('');
-  const [owner, setOwner] = useState('');
 
-  const eod = endOfToday();
-  const classify = (r: Row): Exclude<Group, 'all'> => {
-    const l = r.lead;
-    if (!l) return 'never';
-    if (l.stage === 'won' || l.stage === 'lost') return 'done';
-    const called = (l.call_attempts || 0) > 0 || !!l.last_call_at;
-    const due = l.next_followup_at ? Date.parse(l.next_followup_at) <= eod : false;
-    if (!called) return 'never';
-    if (due) return 'today';
-    if (['interested', 'thinking'].includes(l.last_outcome)) return 'interested';
-    return 'later';
-  };
+  const setStatus = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: string }) => api(`/resellers/${id}`, { method: 'PATCH', body: { status } }),
+    onMutate: ({ id, status }) => {
+      // move the row right away
+      qc.setQueryData<{ resellers: Row[] }>(['resellers'], (d) => (d ? { ...d, resellers: d.resellers.map((r) => (r.id === id ? { ...r, status } : r)) } : d));
+    },
+    onSuccess: () => toast.success('Statut changé'),
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Échec'),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['resellers'] }),
+  });
 
   const scoped = useMemo(
     () =>
@@ -68,57 +58,44 @@ export function Prospection({ rows }: { rows: Row[] }) {
         return (
           (!city || (r.city || '—') === city) &&
           (!category || categoryOfRow(r) === category) &&
-          (!owner || r.lead?.assigned_to === owner) &&
-          (!needle || `${r.name} ${r.company} ${r.city} ${r.phone_raw} ${r.phone_e164} ${r.lead?.last_note ?? ''}`.toLowerCase().includes(needle))
+          (!needle || `${r.name} ${r.company} ${r.city} ${r.phone_raw} ${r.phone_e164} ${r.note} ${r.lead?.last_note ?? ''}`.toLowerCase().includes(needle))
         );
       }),
-    [rows, q, city, category, owner],
+    [rows, q, city, category],
   );
-  const groups = useMemo(() => {
-    const g: Record<Exclude<Group, 'all'>, Row[]> = { today: [], never: [], later: [], interested: [], done: [] };
-    for (const r of scoped) g[classify(r)].push(r);
-    // to call today = follow-ups due + never called
-    return g;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scoped]);
-  const todayList = [...groups.today, ...groups.never];
-  const list = (group === 'all' ? scoped : group === 'today' ? todayList : groups[group]).slice().sort((a, b) => {
-    // overdue follow-ups first, then never called, then by city
-    const fa = a.lead?.next_followup_at ? Date.parse(a.lead.next_followup_at) : Infinity;
-    const fb = b.lead?.next_followup_at ? Date.parse(b.lead.next_followup_at) : Infinity;
-    return fa - fb || (a.city || '~').localeCompare(b.city || '~') || (a.company || a.name).localeCompare(b.company || b.name);
-  });
-
-  const total = scoped.length;
-  const contacted = scoped.filter((r) => (r.lead?.call_attempts || 0) > 0 || r.lead?.last_call_at).length;
-  const reached = scoped.filter((r) => r.lead?.last_outcome && !NOT_REACHED.has(r.lead.last_outcome)).length;
-  const interested = scoped.filter((r) => ['interested', 'thinking', 'became_client'].includes(r.lead?.last_outcome ?? '') || r.lead?.stage === 'won').length;
+  const known = new Set(statuses.map((s) => s.id));
+  const countOf = (id: string) => scoped.filter((r) => r.status === id).length;
+  const others = scoped.filter((r) => !known.has(r.status));
+  const list = (group === 'all' ? scoped : group === 'other' ? others : scoped.filter((r) => r.status === group))
+    .slice()
+    .sort((a, b) => (a.city || '~').localeCompare(b.city || '~') || resellerName(a).localeCompare(resellerName(b)));
   const cities = useMemo(() => [...new Set(rows.map((r) => r.city || '—'))].sort(), [rows]);
-
-  const tabs: [Group, string, number][] = [
-    ['today', "À appeler aujourd'hui", todayList.length],
-    ['never', 'Jamais appelés', groups.never.length],
-    ['later', 'Relances prévues', groups.later.length],
-    ['interested', 'Intéressés', groups.interested.length],
-    ['done', 'Terminés', groups.done.length],
-    ['all', 'Tous', total],
+  const total = scoped.length;
+  const tabs: (readonly [string, string, number])[] = [
+    ...statuses.map((s) => [s.id, s.label, countOf(s.id)] as const),
+    ...(others.length ? [['other', 'Autre statut', others.length] as const] : []),
+    ['all', 'Tous', total] as const,
   ];
 
   return (
     <div className="flex flex-col gap-3">
       <Card>
         <CardContent className="flex flex-col gap-2 p-4">
-          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
-            <span className="font-semibold">Avancement : {contacted} / {total} appelés</span>
-            <span className="text-muted-foreground">{reached} joints</span>
-            <span className="text-emerald-600 dark:text-emerald-400">{interested} intéressés</span>
+          <p className="text-sm font-semibold">{total} revendeurs et poseurs</p>
+          <div className="flex h-2.5 overflow-hidden rounded-full bg-muted" role="img" aria-label="Répartition par statut">
+            {statuses.map((s) => {
+              const n = countOf(s.id);
+              return n ? <div key={s.id} title={`${s.label} : ${n}`} style={{ width: `${(n / Math.max(total, 1)) * 100}%`, background: s.color }} /> : null;
+            })}
           </div>
-          <div className="flex h-2.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={contacted} aria-valuemax={total} aria-label="Contacts appelés">
-            <div className="bg-emerald-500" style={{ width: `${total ? (interested / total) * 100 : 0}%` }} />
-            <div className="bg-primary/60" style={{ width: `${total ? (Math.max(reached - interested, 0) / total) * 100 : 0}%` }} />
-            <div className="bg-slate-400" style={{ width: `${total ? (Math.max(contacted - reached, 0) / total) * 100 : 0}%` }} />
+          <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+            {statuses.map((s) => (
+              <span key={s.id} className="inline-flex items-center gap-1">
+                <span className="size-2 rounded-full" style={{ background: s.color }} /> {s.label} {countOf(s.id)}
+              </span>
+            ))}
           </div>
-          <p className="text-[11px] text-muted-foreground">Vert : intéressés · bleu : joints · gris : appelés sans réponse. Chaque appel est enregistré sur la fiche client et crée la relance dans « Aujourd'hui ».</p>
+          <p className="text-[11px] text-muted-foreground">Pas de relance pour les revendeurs : appelez ou écrivez sur WhatsApp, puis changez leur statut.</p>
         </CardContent>
       </Card>
 
@@ -143,59 +120,44 @@ export function Prospection({ rows }: { rows: Row[] }) {
           <option value="">Revendeurs et poseurs</option>
           {Object.entries(CATEGORY_LABEL).map(([k, v]) => <option key={k} value={k}>{v}s</option>)}
         </Select>
-        <Select className="w-auto" value={owner} onChange={(e) => setOwner(e.target.value)} aria-label="Responsable">
-          <option value="">Toute l'équipe</option>
-          {boot.users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-        </Select>
       </div>
 
       {list.length === 0 ? (
-        <EmptyState icon={PhoneCall} title={group === 'today' ? "Rien à appeler aujourd'hui" : 'Personne ici'} hint="Changez d'onglet ou de filtre." />
+        <EmptyState icon={PhoneCall} title="Personne ici" hint="Changez d'onglet ou de filtre." />
       ) : (
         <Card>
           <CardContent className="divide-y p-0">
             {list.map((r) => {
-              const l = r.lead;
-              const out = l?.last_outcome ? boot.outcome(l.last_outcome) : undefined;
-              const due = l?.next_followup_at ? Date.parse(l.next_followup_at) : NaN;
-              const overdue = Number.isFinite(due) && due < Date.now();
-              const dueToday = Number.isFinite(due) && !overdue && due <= eod;
-              const phone = l?.phone_e164 || r.phone_e164;
+              const phone = r.phone_e164 || r.lead?.phone_e164 || '';
+              const note = r.note || r.lead?.last_note;
+              const st = statuses.find((s) => s.id === r.status);
               return (
                 <div key={r.id} className="flex flex-col gap-2 px-4 py-3 lg:flex-row lg:items-center lg:gap-4">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-medium">{r.company || r.name}</span>
+                      <span className="font-medium">{resellerName(r)}</span>
                       <Badge variant="outline">{CATEGORY_LABEL[categoryOfRow(r)]}</Badge>
                       {r.city && <span className="text-xs text-muted-foreground">· {r.city}</span>}
                     </div>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {[r.company && r.name, formatPhone(phone), l?.assigned_to && boot.userName(l.assigned_to)].filter(Boolean).join(' · ')}
-                    </p>
-                    {l?.last_note && <p className="mt-0.5 line-clamp-1 text-xs italic text-muted-foreground">« {l.last_note} »</p>}
+                    <p className="truncate text-xs text-muted-foreground">{[r.company && r.name, formatPhone(phone)].filter(Boolean).join(' · ')}</p>
+                    {note && <p className="mt-0.5 line-clamp-1 text-xs italic text-muted-foreground">« {note} »</p>}
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 text-xs lg:w-72">
-                    {out ? <Badge color={out.color}>{out.label}</Badge> : <Badge variant="secondary">Pas encore appelé</Badge>}
-                    {l?.last_call_at && <span className="text-muted-foreground">{relative(l.last_call_at)} · {l.call_attempts} appel{l.call_attempts > 1 ? 's' : ''}</span>}
-                    {Number.isFinite(due) && (
-                      <span className={cn('inline-flex items-center gap-1', overdue ? 'font-medium text-destructive' : dueToday ? 'font-medium text-amber-600' : 'text-muted-foreground')}>
-                        <CalendarClock className="size-3.5" /> {overdue ? 'en retard · ' : dueToday ? "aujourd'hui · " : ''}{dateOnly(l!.next_followup_at)}
-                      </span>
-                    )}
-                  </div>
+                  <Select
+                    className="h-8 w-full text-xs lg:w-44"
+                    style={st ? { borderColor: st.color } : undefined}
+                    value={r.status}
+                    onChange={(e) => setStatus.mutate({ id: r.id, status: e.target.value })}
+                    aria-label={`Statut de ${resellerName(r)}`}
+                  >
+                    {statuses.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+                    {!st && <option value={r.status}>{r.status}</option>}
+                  </Select>
                   <div className="flex shrink-0 gap-1.5">
                     <Button size="sm" variant="outline" asChild>
-                      <a href={`tel:${phone}`} onClick={() => l && startCall(l)} aria-label={`Appeler ${r.company || r.name}`}><Phone /> Appeler</a>
+                      <a href={`tel:${phone}`} aria-label={`Appeler ${resellerName(r)}`}><Phone /> Appeler</a>
                     </Button>
-                    <Button size="icon-sm" variant="ghost" asChild>
-                      <a href={`https://wa.me/${phone.replace(/\D/g, '')}`} target="_blank" rel="noreferrer" aria-label="WhatsApp" title="WhatsApp"><MessageCircle /></a>
-                    </Button>
-                    {l && (
-                      <>
-                        <Button size="sm" onClick={() => openQuickLog(l)}><PhoneCall /> Résultat</Button>
-                        <Button size="icon-sm" variant="ghost" onClick={() => openLead(l.code)} aria-label="Fiche client" title="Fiche client"><ExternalLink /></Button>
-                      </>
-                    )}
+                    <WhatsAppButton phone={phone} />
+                    {r.lead && <Button size="icon-sm" variant="ghost" onClick={() => openLead(r.lead!.code)} aria-label="Fiche client" title="Fiche client"><ExternalLink /></Button>}
                   </div>
                 </div>
               );

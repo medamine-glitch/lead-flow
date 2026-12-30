@@ -5,7 +5,7 @@ import { Link, useParams } from 'react-router-dom';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { toast } from 'sonner';
 import { formatPhone } from '@shared/phone';
-import { CATEGORY_LABEL, categoryOfRow, ResellerForm, STATUS_COLOR, STATUS_LABEL, type ResellerRow } from '@/components/resellers/ResellerForm';
+import { CATEGORY_LABEL, categoryOfRow, ResellerForm, resellerName, StatusBadge, WhatsAppButton, type ResellerRow, type RStatus } from '@/components/resellers/ResellerForm';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -25,6 +25,7 @@ interface Detail {
   deals: { id: string; title: string; status: string; at: string; tiles: number; colors: Record<string, number>; sold: number; cost: number; profit: number }[];
   orders: { id: string; status: string; date: string; tiles: number; prix_final: number; note: string; review_note: string; created_at: string }[];
   alert_days: number;
+  statuses: RStatus[];
 }
 
 const axis = { stroke: 'var(--chart-axis)', fontSize: 11, tickLine: false, axisLine: false } as const;
@@ -51,7 +52,7 @@ export default function ResellerDetail() {
         {r ? (
           <div className="min-w-0 flex-1">
             <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight">
-              {r.company || r.name} <Badge variant="outline">{CATEGORY_LABEL[categoryOfRow(r)]}</Badge> <Badge color={STATUS_COLOR[r.status]}>{STATUS_LABEL[r.status] ?? r.status}</Badge>
+              {resellerName(r)} <Badge variant="outline">{CATEGORY_LABEL[categoryOfRow(r)]}</Badge> <StatusBadge statuses={data?.statuses ?? []} id={r.status} />
             </h1>
             <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
               {r.company && <span>{r.name}</span>}
@@ -65,7 +66,9 @@ export default function ResellerDetail() {
           <Skeleton className="h-10 w-48" />
         )}
         {r && (
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" asChild><a href={`tel:${r.phone_e164}`}><Phone /> Appeler</a></Button>
+            <WhatsAppButton phone={r.phone_e164} className="h-9 px-3 text-sm" />
             {r.lead_code && <Button variant="outline" onClick={() => openLead(r.lead_code)}><ExternalLink /> Fiche client</Button>}
             <Button variant="outline" onClick={() => setEditing(true)}><Pencil /> Modifier</Button>
           </div>
@@ -212,7 +215,7 @@ export default function ResellerDetail() {
         </>
       )}
 
-      {editing && r && <ResellerForm reseller={r} onClose={() => setEditing(false)} />}
+      {editing && r && data && <ResellerForm reseller={r} statuses={data.statuses} onClose={() => setEditing(false)} />}
     </div>
   );
 }

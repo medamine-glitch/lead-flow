@@ -100,6 +100,12 @@ const settingsPatchSchema = z
       points: z.object({ call: z.number().int().min(0).max(1000), reached: z.number().int().min(0).max(1000), followup: z.number().int().min(0).max(1000), new_lead: z.number().int().min(0).max(1000), order: z.number().int().min(0).max(1000), sale: z.number().int().min(0).max(1000), day_bonus: z.number().int().min(0).max(1000) }),
     }),
     reseller_alert_days: z.number().int().min(0).max(365),
+    reseller_statuses: z
+      .array(z.object({ id: z.string().regex(/^[a-z0-9_]{1,30}$/), label: z.string().trim().min(1).max(40), color: z.string().regex(/^#[0-9a-fA-F]{6}$/) }))
+      .min(1)
+      .max(20)
+      .refine((l) => new Set(l.map((s) => s.id)).size === l.length, 'duplicate status')
+      .refine((l) => l.some((s) => s.id === 'active'), 'the "active" status is needed (inactivity alerts)'),
     quote: z.object({
       company: z.string().max(120), city: z.string().max(80), address: z.string().max(300), legal: z.string().max(300), phones: z.string().max(200),
       logo: z.string().max(60000).refine((v) => v === '' || /^data:image\/(png|jpeg);base64,/.test(v), 'logo must be a PNG or JPEG'),

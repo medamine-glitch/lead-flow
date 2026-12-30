@@ -12,6 +12,7 @@ import { normalizePhone } from '../../shared/phone';
 import { categoryOf, splitEmails } from '../../shared/importTable';
 import { productStats, type OrderItems } from '../../shared/products';
 import type { RowOf } from '../../shared/tabs';
+import type { ResellerStatus } from '../../shared/types';
 import { dayKey } from '../../shared/time';
 import { loadSettings, type AppCtx } from '../context';
 import type { SessionUser } from '../env';
@@ -25,20 +26,21 @@ export type Reseller = RowOf<'resellers'>;
 type Lead = RowOf<'leads'>;
 type Deal = RowOf<'deals'>;
 
-export const RESELLER_STATUSES = ['prospect', 'active', 'inactive'] as const;
+/** Old status id (before the editable list): 'prospect' is now 'new'. */
+export const normStatus = (s: string) => (s === 'prospect' || !s ? 'new' : s);
 /** Revendeur (resells our tiles) or poseur (installer who buys for their jobs). */
 export const RESELLER_CATEGORIES = ['revendeur', 'poseur'] as const;
 
 const money = z.number().min(0).max(1e6);
 export const resellerInputSchema = z.object({
-  name: z.string().trim().min(1).max(120),
+  name: z.string().trim().max(120).default(''),
   company: z.string().trim().max(120).default(''),
   phone: z.string().trim().min(6).max(30),
   email: z.string().trim().toLowerCase().max(160).default('').refine((v) => !v || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), 'invalid email'),
   city: z.string().trim().max(80).default(''),
   address: z.string().trim().max(300).default(''),
   ice: z.string().trim().max(40).default(''),
-  status: z.enum(RESELLER_STATUSES).default('active'),
+  status: z.string().trim().regex(/^[a-z0-9_]{1,30}$/).default('new'),
   category: z.enum(RESELLER_CATEGORIES).default('revendeur'),
   price_tile: money.default(0),
   price_plinthe: money.default(0),
@@ -122,13 +124,14 @@ export async function listResellers(ctx: AppCtx) {
       ? { code: l.code, full_name: l.full_name, phone_e164: l.phone_e164, stage: l.stage, updated_at: l.updated_at, last_outcome: l.last_outcome, last_note: l.last_note, last_call_at: l.last_call_at, next_followup_at: l.next_followup_at, call_attempts: l.call_attempts, assigned_to: l.assigned_to }
       : null;
   };
-  const rows = resellers.map((r) => ({ ...publicReseller(r), stats: statsFor(byLead.get(r.lead_code) ?? [], settings.product_costs.tiles_per_m2, now), lead: callInfo(r.lead_code) }));
-  rows.sort((a, b) => b.stats.revenue - a.stats.revenue || a.name.localeCompare(b.name));
+  const rows = resellers.map((r) => ({ ...publicReseller(r), status: normStatus(r.status), stats: statsFor(byLead.get(r.lead_code) ?? [], settings.product_costs.tiles_per_m2, now), lead: callInfo(r.lead_code) }));
+  rows.sort((a, b) => b.stats.revenue - a.stats.revenue || (a.company || a.name).localeCompare(b.company || b.name));
   const sum = (f: (s: ResellerStats) => number) => r2(rows.reduce((a, r) => a + f(r.stats), 0));
   return {
     resellers: rows,
     totals: { count: rows.length, active: rows.filter((r) => r.status === 'active').length, orders: sum((s) => s.orders), revenue: sum((s) => s.revenue), profit: sum((s) => s.profit) },
     alert_days: settings.reseller_alert_days,
+    statuses: settings.reseller_statuses,
   };
 }
 
@@ -170,12 +173,12 @@ export async function resellerDetail(ctx: AppCtx, id: string) {
     .sort((a, b) => (a.at < b.at ? 1 : -1));
   const paid = r2(payments.filter((p) => r.lead_code && p.lead_code === r.lead_code).reduce((a, p) => a + p.amount, 0));
   const appOrders = orders.filter((o) => o.reseller_id === r.id || (r.lead_code && o.lead_code === r.lead_code)).sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
-  return { reseller: publicReseller(r), stats, paid, months: [...months.values()].reverse(), deals: list, orders: appOrders, alert_days: settings.reseller_alert_days };
+  return { statuses: settings.reseller_statuses, reseller: { ...publicReseller(r), status: normStatus(r.status) }, stats, paid, months: [...months.values()].reverse(), deals: list, orders: appOrders, alert_days: settings.reseller_alert_days };
 }
 
 /** Find the CRM client with this phone, or create one; mark it as a reseller client. */
 function linkLead(b: Batch, leads: Lead[], phone: string, input: Pick<ResellerInput, 'name' | 'company' | 'city' | 'phone' | 'status'> & { category?: string }, user: SessionUser, now: string, used: Set<string>): string {
-  const label = input.company ? `${input.company} (${input.name})` : input.name;
+  const label = input.company && input.name ? `${input.company} (${input.name})` : input.company || input.name || 'Revendeur';
   const existing = leads.find((l) => l.phone_e164 === phone);
   if (existing) {
     if (existing.source !== 'revendeur') b.update('leads', existing.code, { source: 'revendeur', updated_at: now });
@@ -187,7 +190,7 @@ function linkLead(b: Batch, leads: Lead[], phone: string, input: Pick<ResellerIn
   used.add(code);
   const lead = b.append('leads', {
     code, full_name: label, phone_e164: phone, phone_raw: input.phone, city: input.city, service_interest: input.category === 'poseur' ? 'Poseur' : 'Revendeur', source: 'revendeur',
-    attribution: 'manual', stage: input.status === 'prospect' ? 'new' : 'won', assigned_to: user.id, created_at: now, updated_at: now,
+    attribution: 'manual', stage: input.status === 'active' ? 'won' : 'new', assigned_to: user.id, created_at: now, updated_at: now,
   });
   b.append('activity_log', { id: newId('a_'), lead_code: code, user_id: user.id, kind: 'lead_created', data: { source: 'revendeur' }, created_at: now });
   leads.push(lead);
@@ -203,6 +206,7 @@ function phoneOf(raw: string): string {
 export async function createReseller(ctx: AppCtx, user: SessionUser, raw: unknown) {
   const input = resellerInputSchema.parse(raw);
   const { resellers, leads } = await data(ctx);
+  await assertStatus(ctx, input.status);
   const phone = phoneOf(input.phone);
   if (resellers.some((r) => r.phone_e164 === phone)) throw new HttpError(409, 'a reseller with this phone already exists');
   if (input.email) await assertEmailFree(ctx, input.email, resellers);
@@ -222,6 +226,11 @@ function fieldsOf(i: ResellerInput) {
   return rest;
 }
 
+async function assertStatus(ctx: AppCtx, status: string) {
+  const { reseller_statuses } = await loadSettings(ctx);
+  if (!reseller_statuses.some((s) => s.id === status)) throw badRequest(`unknown status: ${status}`);
+}
+
 async function assertEmailFree(ctx: AppCtx, email: string, resellers: Reseller[], selfId = '') {
   const e = email.toLowerCase();
   if (resellers.some((r) => r.id !== selfId && r.email.toLowerCase() === e)) throw new HttpError(409, 'email already used by another reseller');
@@ -231,6 +240,7 @@ async function assertEmailFree(ctx: AppCtx, email: string, resellers: Reseller[]
 export async function updateReseller(ctx: AppCtx, user: SessionUser, id: string, raw: unknown) {
   const input = resellerInputSchema.partial().parse(raw);
   const { resellers, leads } = await data(ctx);
+  if (input.status !== undefined) await assertStatus(ctx, input.status);
   const r = resellers.find((x) => x.id === id);
   if (!r) throw notFound('reseller not found');
   const now = ctx.now().toISOString();
@@ -297,11 +307,20 @@ const num = (v: unknown) => {
   const n = Number(String(v ?? '').replace(/\s/g, '').replace(',', '.').replace(/[^\d.-]/g, ''));
   return Number.isFinite(n) && n >= 0 ? r2(n) : 0;
 };
-function statusOf(v: string): (typeof RESELLER_STATUSES)[number] | '' {
-  const s = v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const plain = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+/** A status written in a file or sheet -> one of our status ids (by id or label first, then by meaning). */
+function statusOf(v: string, statuses: ResellerStatus[]): string {
+  const s = plain(v);
   if (!s) return '';
-  if (/inacti|stop|arret|ferme|bloqu/.test(s)) return 'inactive';
-  if (/prospect|nouveau|new|potentiel|contact/.test(s)) return 'prospect';
+  const exact = statuses.find((x) => x.id === s || plain(x.label) === s);
+  if (exact) return exact.id;
+  const has = (id: string) => statuses.some((x) => x.id === id);
+  if (/(not|non|pas|jamais) (encore )?(contact|appel)|uncontacted/.test(s) && has('new')) return 'new';
+  if (/pas interess|not interest|refus/.test(s) && has('not_interested')) return 'not_interested';
+  if (/inacti|stop|arret|ferme|bloqu/.test(s) && has('inactive')) return 'inactive';
+  if (/interess/.test(s) && has('interested')) return 'interested';
+  if (/contacte|appele/.test(s) && has('contacted')) return 'contacted';
+  if (/prospect|nouveau|new|potentiel|contact/.test(s) && has('new')) return 'new';
   return 'active';
 }
 
@@ -311,7 +330,8 @@ function statusOf(v: string): (typeof RESELLER_STATUSES)[number] | '' {
  */
 export async function importResellers(ctx: AppCtx, user: SessionUser, raw: unknown) {
   const { rows } = importSchema.parse(raw);
-  const { resellers, leads } = await data(ctx);
+  const [{ resellers, leads }, settings] = await Promise.all([data(ctx), loadSettings(ctx)]);
+  const st = (v: string) => statusOf(v, settings.reseller_statuses);
   const users = await ctx.store.list('users');
   const staffEmails = new Set(users.map((u) => u.email.toLowerCase()));
   const byPhone = new Map(resellers.map((r) => [r.phone_e164, r]));
@@ -338,7 +358,7 @@ export async function importResellers(ctx: AppCtx, user: SessionUser, raw: unkno
     const values: Partial<Reseller> = {
       ...(name ? { name } : {}), ...(row.company ? { company: row.company } : {}), ...(email ? { email } : {}), ...(row.city ? { city: row.city } : {}),
       ...(row.address ? { address: row.address } : {}), ...(row.ice ? { ice: row.ice } : {}), ...(row.note ? { note: row.note } : {}),
-      ...(statusOf(row.status) ? { status: statusOf(row.status) } : {}),
+      ...(st(row.status) ? { status: st(row.status) } : {}),
       ...(row.category ? { category: categoryOf(row.category) } : {}),
       ...(num(row.price_tile) ? { price_tile: num(row.price_tile) } : {}), ...(num(row.price_plinthe) ? { price_plinthe: num(row.price_plinthe) } : {}),
       ...(num(row.price_angle) ? { price_angle: num(row.price_angle) } : {}),
@@ -353,8 +373,7 @@ export async function importResellers(ctx: AppCtx, user: SessionUser, raw: unkno
       out.updated++;
       return;
     }
-    if (!name) return void out.skipped.push({ line, reason: 'pas de nom' });
-    const status = statusOf(row.status) || 'active';
+    const status = st(row.status) || 'active';
     const category = row.category ? categoryOf(row.category) : 'revendeur';
     const lead_code = linkLead(b, leads, phone, { name, company: row.company, city: row.city, phone: phoneRaw, status, category }, user, now, used);
     const created = b.append('resellers', {
@@ -432,7 +451,7 @@ export async function createPortalOrder(ctx: AppCtx, r: Reseller, raw: unknown) 
   const delivery = deliveryFor(tiles, costs).price;
   const now = ctx.now().toISOString();
   const date = dayKey(now, settings.timezone);
-  const label = r.company ? `${r.company} (${r.name})` : r.name;
+  const label = r.company && r.name ? `${r.company} (${r.name})` : r.company || r.name || r.phone_raw;
   const b = new Batch(ctx.store);
   const order = b.append('orders', {
     id: newId('o_'), lead_code: r.lead_code, reseller_id: r.id, status: 'pending', order_status: 'Confirmer', date, full_name: label, phone: r.phone_raw,
@@ -475,7 +494,7 @@ export async function resellerAlerts(ctx: AppCtx): Promise<number> {
     if (!since) continue;
     const idle = Math.floor((now.getTime() - new Date(since).getTime()) / 86_400_000);
     if (idle < days || (r.alerted_at && r.alerted_at > since)) continue; // one alert per quiet period
-    const label = r.company || r.name;
+    const label = r.company || r.name || r.phone_raw;
     for (const a of admins) notify(b, pushes, { user_id: a.id, kind: 'reseller_idle', title: `🏪 ${label}: pas de commande depuis ${idle} jours`, body: s.last_order_at ? `Dernière commande le ${safeDay(s.last_order_at, settings.timezone)}` : 'Aucune commande encore', lead_code: r.lead_code, now: now.toISOString() });
     b.update('resellers', r.id, { alerted_at: now.toISOString() });
     n++;

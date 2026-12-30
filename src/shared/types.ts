@@ -153,6 +153,21 @@ export const DEFAULT_GOALS: GoalSettings = {
   points: { call: 1, reached: 2, followup: 3, new_lead: 3, order: 10, sale: 20, day_bonus: 30 },
 };
 
+export interface ResellerStatus {
+  id: string;
+  label: string;
+  color: string;
+}
+/** 'active' is the status that counts as a working partner (inactivity alerts, totals). */
+export const DEFAULT_RESELLER_STATUSES: ResellerStatus[] = [
+  { id: 'new', label: 'Nouveau contact', color: '#64748b' },
+  { id: 'contacted', label: 'Contacté', color: '#3b82f6' },
+  { id: 'interested', label: 'Intéressé', color: '#f59e0b' },
+  { id: 'active', label: 'Partenaire actif', color: '#10b981' },
+  { id: 'inactive', label: 'Inactif', color: '#9ca3af' },
+  { id: 'not_interested', label: 'Pas intéressé', color: '#ef4444' },
+];
+
 export interface Settings {
   count_form_leads: boolean;
   /** Agents see every lead, follow-up and chat (small team); reminders go to every active user. */
@@ -177,6 +192,8 @@ export interface Settings {
   goals: GoalSettings;
   /** Alert admins when an active reseller has not ordered for this many days (0 = off). */
   reseller_alert_days: number;
+  /** Statuses of revendeurs / poseurs (their own list, not the client stages). */
+  reseller_statuses: ResellerStatus[];
   /** Google Sheet of resellers / installers read every 5 minutes (only rows changed in the sheet are applied). */
   reseller_sync: ResellerSyncSettings;
   /** Company details printed on quotes (devis). */
@@ -272,6 +289,7 @@ export const DEFAULT_SETTINGS: Settings = {
   rr_cursor: 0,
   goals: DEFAULT_GOALS,
   reseller_alert_days: 30,
+  reseller_statuses: DEFAULT_RESELLER_STATUSES,
   quote: DEFAULT_QUOTE,
   quote_seq: 340, // last paper quote was N° 340-2026
   reseller_sync: { enabled: false, url: '', tab: '', mapping: {}, keep_extra: true },

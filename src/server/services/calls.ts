@@ -5,7 +5,7 @@ import { loadSettings, type AppCtx } from '../context';
 import type { SessionUser } from '../env';
 import { badRequest, notFound } from '../lib/http';
 import { Batch } from '../store/Store';
-import { getLeadForUser } from './leads';
+import { getLeadForUser, isResellerLead } from './leads';
 
 export interface LogCallInput {
   outcome: string;
@@ -31,7 +31,7 @@ export async function logCall(ctx: AppCtx, user: SessionUser, code: string, inpu
   const nowIso = now.toISOString();
   const attempts = (fresh.call_attempts || 0) + 1;
 
-  const plan = planAfterCall({
+  const planned = planAfterCall({
     outcome: input.outcome,
     attemptsAfter: input.keep_trying ? Math.min(attempts, settings.reminder_rules.max_attempts - 1) : attempts,
     currentStage: fresh.stage,
@@ -39,6 +39,8 @@ export async function logCall(ctx: AppCtx, user: SessionUser, code: string, inpu
     chosenAt: input.next_followup_at,
     settings,
   });
+  // revendeurs / poseurs: no follow-up reminders, no stage moves (they have their own status)
+  const plan: FollowupPlan = isResellerLead(fresh) ? { ...planned, dueAt: null, kind: null, askKeepTrying: false, stage: undefined } : planned;
 
   const b = new Batch(ctx.store);
   const callId = newId('c_');

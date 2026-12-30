@@ -15,6 +15,7 @@ import { Batch } from './store/Store';
 import { notify, type PushJob } from './services/notify';
 import { sendPushes } from './services/push';
 import { flushWebhookQueue } from './services/whatsapp';
+import { isResellerLead } from './services/leads';
 
 export type CronTask = 'flush' | 'reminders' | 'stats' | 'ads' | 'sync' | 'all';
 
@@ -136,7 +137,7 @@ export async function processReminders(ctx: AppCtx): Promise<{ notified: number;
   for (const r of reminders) {
     if (r.status !== 'open' || r.due_at > nowIso) continue;
     const lead = byCode.get(r.lead_code);
-    if (!lead || lead.archived || ['won', 'lost'].includes(lead.stage)) {
+    if (!lead || lead.archived || ['won', 'lost'].includes(lead.stage) || isResellerLead(lead)) {
       b.update('reminders', r.id, { status: 'cancelled', updated_at: nowIso });
       continue;
     }
