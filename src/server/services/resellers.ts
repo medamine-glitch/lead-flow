@@ -61,6 +61,8 @@ export const resellerInputSchema = z.object({
   price_angle: money.default(0),
   delivery_included: z.boolean().default(false),
   note: z.string().trim().max(1000).default(''),
+  /** What they do (quincaillerie, carreleur…): kept in extra['Activité']. */
+  activity: z.string().trim().max(120).optional(),
 });
 export type ResellerInput = z.infer<typeof resellerInputSchema>;
 
@@ -229,16 +231,17 @@ export async function createReseller(ctx: AppCtx, user: SessionUser, raw: unknow
   const lead_code = linkLead(b, leads, phone, input, user, now, new Set(leads.map((l) => l.code)));
   const row = b.append('resellers', {
     id: newId('r_'), ...fieldsOf(input), phone_e164: phone, phone_raw: input.phone, lead_code, portal: false, password_hash: '', session_version: 1,
-    extra: {}, created_at: now, updated_at: now,
+    created_at: now, updated_at: now,
   });
   await b.commit();
   return publicReseller(row);
 }
 
 function fieldsOf(i: ResellerInput) {
-  const { phone: _p, ...rest } = i;
-  return rest;
+  const { phone: _p, activity, ...rest } = i;
+  return { ...rest, extra: activity ? { [ACTIVITY]: activity } : {} };
 }
+export const ACTIVITY = 'Activité';
 
 async function assertStatus(ctx: AppCtx, status: string) {
   const { reseller_statuses } = await loadSettings(ctx);
@@ -259,8 +262,9 @@ export async function updateReseller(ctx: AppCtx, user: SessionUser, id: string,
   if (!r) throw notFound('reseller not found');
   const now = ctx.now().toISOString();
   const b = new Batch(ctx.store);
-  const { phone: _phone, ...fields } = input;
+  const { phone: _phone, activity, ...fields } = input;
   const patch: Partial<Reseller> = { ...fields, updated_at: now };
+  if (activity !== undefined) patch.extra = { ...((r.extra as Record<string, string>) ?? {}), [ACTIVITY]: activity };
   if (input.phone !== undefined) {
     const phone = phoneOf(input.phone);
     if (phone !== r.phone_e164) {

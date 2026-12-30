@@ -236,7 +236,9 @@ describe('resellers', () => {
     // statuses come from their own list
     const bad = await app.request(`/api/resellers/${r.id}`, authed(admin, { method: 'PATCH', body: JSON.stringify({ status: 'interested_x' }) }), env);
     expect(bad.status).toBe(400);
-    expect((await app.request(`/api/resellers/${r.id}`, authed(admin, { method: 'PATCH', body: JSON.stringify({ status: 'interested' }) }), env)).status).toBe(200);
+    const up = await app.request(`/api/resellers/${r.id}`, authed(admin, { method: 'PATCH', body: JSON.stringify({ status: 'interested', city: 'Fès', activity: 'Quincaillerie' }) }), env);
+    expect(up.status).toBe(200);
+    expect((await json<{ reseller: { city: string; extra: Record<string, string> } }>(up)).reseller).toMatchObject({ city: 'Fès', extra: { Activité: 'Quincaillerie' } });
     const list = await json<{ statuses: { id: string; label: string; color: string }[]; resellers: { id: string; status: string }[] }>(await app.request('/api/resellers', authed(admin), env));
     expect(list.statuses.map((s) => s.id)).toContain('not_interested');
     expect(list.resellers.find((x) => x.id === r.id)?.status).toBe('interested');

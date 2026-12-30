@@ -8,12 +8,12 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input, Select } from '@/components/ui/input';
 import { EmptyState } from '@/components/ui/misc';
-import { useQuickLog } from '@/components/lead/QuickLogContext';
 import { useBoot } from '@/hooks/useBoot';
 import { useOpenLead } from '@/hooks/useLeads';
 import { relative } from '@/lib/format';
 import { api, ApiError } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { activityOf, ResellerCallDialog } from './ResellerCallDialog';
 import { CATEGORY_LABEL, categoryOfRow, resellerName, WhatsAppButton, type ResellerRow, type RStatus } from './ResellerForm';
 
 export interface CallInfo {
@@ -38,7 +38,7 @@ type Row = ResellerRow & { lead: CallInfo | null };
 export function Prospection({ rows, statuses }: { rows: Row[]; statuses: RStatus[] }) {
   const qc = useQueryClient();
   const boot = useBoot();
-  const { openQuickLog, startCall } = useQuickLog();
+  const [logging, setLogging] = useState<Row | null>(null);
   const openLead = useOpenLead();
   const [group, setGroup] = useState(statuses[0]?.id ?? 'all');
   const [q, setQ] = useState('');
@@ -144,13 +144,14 @@ export function Prospection({ rows, statuses }: { rows: Row[]; statuses: RStatus
                       <span className="font-medium">{resellerName(r)}</span>
                       <Badge variant="outline">{CATEGORY_LABEL[categoryOfRow(r)]}</Badge>
                       {r.city && <span className="text-xs text-muted-foreground">· {r.city}</span>}
+                      {activityOf(r) && <span className="text-xs text-muted-foreground">· {activityOf(r)}</span>}
                     </div>
                     <p className="truncate text-xs text-muted-foreground">{[r.company && r.name, formatPhone(phone)].filter(Boolean).join(' · ')}</p>
                     {l?.last_note && <p className="mt-0.5 line-clamp-2 text-xs italic text-muted-foreground">« {l.last_note} »</p>}
                     {r.note && r.note !== l?.last_note && <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">Note : {r.note}</p>}
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-xs lg:w-56">
-                    {out ? <Badge color={out.color}>{out.label}</Badge> : <Badge variant="secondary">Pas encore appelé</Badge>}
+                    {out ? <Badge color={out.color}>{out.label}</Badge> : !l?.last_note && <Badge variant="secondary">Pas encore appelé</Badge>}
                     {l?.last_call_at && <span className="text-muted-foreground">{relative(l.last_call_at)} · {l.call_attempts} appel{l.call_attempts > 1 ? 's' : ''}</span>}
                   </div>
                   <Select
@@ -165,15 +166,11 @@ export function Prospection({ rows, statuses }: { rows: Row[]; statuses: RStatus
                   </Select>
                   <div className="flex shrink-0 gap-1.5">
                     <Button size="sm" variant="outline" asChild>
-                      <a href={`tel:${phone}`} onClick={() => l && startCall(l)} aria-label={`Appeler ${resellerName(r)}`}><Phone /> Appeler</a>
+                      <a href={`tel:${phone}`} onClick={() => setLogging(r)} aria-label={`Appeler ${resellerName(r)}`}><Phone /> Appeler</a>
                     </Button>
                     <WhatsAppButton phone={phone} />
-                    {l && (
-                      <>
-                        <Button size="sm" onClick={() => openQuickLog(l)}><PhoneCall /> Résultat</Button>
-                        <Button size="icon-sm" variant="ghost" onClick={() => openLead(l.code)} aria-label="Fiche client" title="Fiche client"><ExternalLink /></Button>
-                      </>
-                    )}
+                    <Button size="sm" onClick={() => setLogging(r)}><PhoneCall /> Résultat</Button>
+                    {l && <Button size="icon-sm" variant="ghost" onClick={() => openLead(l.code)} aria-label="Fiche client" title="Fiche client"><ExternalLink /></Button>}
                   </div>
                 </div>
               );
@@ -181,6 +178,7 @@ export function Prospection({ rows, statuses }: { rows: Row[]; statuses: RStatus
           </CardContent>
         </Card>
       )}
+      {logging && <ResellerCallDialog reseller={logging} statuses={statuses} lastNote={logging.lead?.last_note} onClose={() => setLogging(null)} />}
     </div>
   );
 }
