@@ -301,6 +301,19 @@ function WaWelcomeEditor({ data }: { data: SettingsData }) {
   const [w, setW] = useState(data.settings.wa_welcome);
   const [busy, setBusy] = useState(false);
   useEffect(() => setW(data.settings.wa_welcome), [data.settings.wa_welcome]);
+  const qc = useQueryClient();
+  type Last = { at: string; who: string; result: string } | null;
+  const last = useQuery({ queryKey: ['wa-welcome'], queryFn: () => api<{ last: Last }>('/settings/wa-welcome'), refetchInterval: 15_000 });
+  const [testPhone, setTestPhone] = useState('');
+  const test = useMutation({
+    mutationFn: () => api<{ sent: number; last: Last }>('/settings/wa-welcome-test', { body: { phone: testPhone } }),
+    onSuccess: (r) => {
+      qc.setQueryData(['wa-welcome'], { last: r.last });
+      if (r.sent) toast.success(`Envoyé (${r.sent} message(s))`);
+      else toast.error(r.last?.result ?? 'Rien envoyé');
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Échec'),
+  });
   const wa = data.integrations.whatsapp.configured;
   const add = async (files: FileList | null) => {
     if (!files?.length) return;
@@ -369,6 +382,28 @@ function WaWelcomeEditor({ data }: { data: SettingsData }) {
         <Button className="self-end" disabled={save.isPending || busy} onClick={() => save.mutate({ path: '/settings', method: 'PATCH', body: { wa_welcome: w } })}>
           Enregistrer
         </Button>
+        <div className="flex flex-col gap-2 rounded-xl border bg-muted/40 p-3 text-sm">
+          <span className="font-medium">Dernière réponse automatique</span>
+          {last.data?.last ? (
+            <p>
+              <span className="text-muted-foreground">{new Date(last.data.last.at).toLocaleString('fr-FR')} · {last.data.last.who} : </span>
+              {last.data.last.result}
+            </p>
+          ) : (
+            <p className="text-muted-foreground">Aucune pour l'instant.</p>
+          )}
+          <span className="mt-1 font-medium">Tester</span>
+          <p className="text-xs text-muted-foreground">
+            Envoyez d'abord un message au numéro WhatsApp de l'entreprise depuis votre téléphone, puis tapez ce numéro ici : l'accueil part tout de suite
+            (sans la règle des {w.repeat_days} jours). Enregistrez avant de tester.
+          </p>
+          <div className="flex gap-2">
+            <Input value={testPhone} onChange={(e) => setTestPhone(e.target.value)} placeholder="06XXXXXXXX" inputMode="tel" className="max-w-48" />
+            <Button variant="outline" disabled={!testPhone.trim() || test.isPending} onClick={() => test.mutate()}>
+              {test.isPending ? 'Envoi…' : 'Envoyer le test'}
+            </Button>
+          </div>
+        </div>
       </CardContent>
     </Card>
   );

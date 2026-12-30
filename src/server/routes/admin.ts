@@ -10,6 +10,9 @@ import { HttpError, badRequest } from '../lib/http';
 import { publicApiKey } from '../lib/publicKey';
 import { whatsappCheck, whatsappConfigured } from '../lib/whatsappApi';
 import { Batch } from '../store/Store';
+import { normalizePhone } from '../../shared/phone';
+import { windowOpen } from '../../shared/whatsapp';
+import { sendWelcome } from '../services/whatsapp';
 import { capiConfigured, sendCapi } from '../services/capi';
 import { metaAdsConfigured, syncMetaAdSpend } from '../services/metaAds';
 import { upsertSetting } from '../services/leads';
@@ -166,6 +169,20 @@ settingsRoutes.patch('/', async (c) => {
 });
 
 settingsRoutes.post('/whatsapp-test', async (c) => c.json(await whatsappCheck(c.env)));
+
+/** Automatic welcome: last result (sent or why not) + send it now to a client who wrote in the last 24 h. */
+settingsRoutes.get('/wa-welcome', async (c) => c.json({ last: await c.env.KV.get('wa:welcome:last', 'json').catch(() => null) }));
+settingsRoutes.post('/wa-welcome-test', async (c) => {
+  const { phone } = await json(c, z.object({ phone: z.string().trim().min(6).max(30) }));
+  const app = c.var.app;
+  const e164 = normalizePhone(phone, c.env.DEFAULT_COUNTRY_CODE ?? '212');
+  const lead = (await app.store.list('leads')).find((l) => l.phone_e164 === e164);
+  if (!lead) throw badRequest("ce numéro ne vous a jamais écrit sur WhatsApp");
+  if (!windowOpen(lead.last_inbound_at, Date.now())) throw new HttpError(422, "ce client ne vous a pas écrit depuis 24 h : WhatsApp n'autorise pas l'envoi. Envoyez-lui d'abord un message depuis ce numéro.");
+  if (!whatsappConfigured(c.env)) throw badRequest("WhatsApp n'est pas connecté");
+  const n = await sendWelcome(app, lead, '', app.now(), undefined, true);
+  return c.json({ sent: n, last: await c.env.KV.get('wa:welcome:last', 'json').catch(() => null) });
+});
 
 /** Upload a photo for the WhatsApp welcome: stored in KV, served publicly at /api/media/<id> (Meta downloads it from there). */
 settingsRoutes.post('/wa-images', async (c) => {

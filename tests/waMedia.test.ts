@@ -33,3 +33,18 @@ describe('WhatsApp welcome photos', () => {
     expect(((await save.json()) as { settings: { wa_welcome: { images: string[] } } }).settings.wa_welcome.images).toEqual([url]);
   });
 });
+
+describe('WhatsApp welcome test button', () => {
+  beforeEach(() => {
+    resetMemoryStore();
+    resetMemoryLimits();
+  });
+  it('refuses numbers that never wrote', async () => {
+    const app = createApp();
+    const env = testEnv();
+    const admin = await login(app, env, 'admin@demo.local', 'admin1234');
+    const r = await app.request('/api/settings/wa-welcome-test', authed(admin, { method: 'POST', body: JSON.stringify({ phone: '0611223344' }) }), env);
+    expect(r.status).toBe(400);
+    expect((await app.request('/api/settings/wa-welcome', authed(admin), env)).status).toBe(200);
+  });
+});

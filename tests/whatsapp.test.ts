@@ -212,6 +212,10 @@ describe('automatic WhatsApp welcome', () => {
 
     // talked 2 days ago: no welcome; same phone twice at once: only one
     expect(await sendWelcome(c, lead, '2027-01-08T10:00:00Z', now, send)).toBe(0);
+    expect(((await c.env.KV.get('wa:welcome:last', 'json')) as { result: string }).result).toContain('conversation il y a 2 jour(s)');
+    // test button: sent even so
+    expect(await sendWelcome(c, lead, '2027-01-08T10:00:00Z', now, send, true)).toBe(3);
+    expect(((await c.env.KV.get('wa:welcome:last', 'json')) as { result: string }).result).toBe('envoyé : 3 message(s)');
     expect(await sendWelcome(c, lead, '', now, send)).toBe(0);
     // 8 days quiet (lock expired): welcome again
     await c.env.KV.delete('wa:welcome:+212612345678');

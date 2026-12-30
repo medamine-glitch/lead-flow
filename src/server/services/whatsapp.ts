@@ -146,13 +146,20 @@ async function processInbound(ctx: AppCtx, m: InboundMessage): Promise<void> {
  * first time, or again after `repeat_days` without any message either way. Free: the client opened the 24 h window.
  * Sent as "Auto" in the chat; the lead stays where it is (the agent still calls).
  */
-export async function sendWelcome(ctx: AppCtx, lead: Lead, lastTalk: string, now: Date, send: typeof sendWhatsApp = sendWhatsApp): Promise<number> {
+export async function sendWelcome(ctx: AppCtx, lead: Lead, lastTalk: string, now: Date, send: typeof sendWhatsApp = sendWhatsApp, force = false): Promise<number> {
   const { wa_welcome: w } = await loadSettings(ctx);
-  if (!w?.enabled || (!w.message.trim() && !w.images.length)) return 0;
-  if (lastTalk && now.getTime() - new Date(lastTalk).getTime() < w.repeat_days * 86_400_000) return 0;
+  const who = `${lead.full_name || 'sans nom'} (…${lead.phone_e164.slice(-4)})`;
+  const log = (result: string) => ctx.env.KV.put('wa:welcome:last', JSON.stringify({ at: now.toISOString(), who, result })).catch(() => {});
+  if (!w?.enabled && !force) return 0;
+  if (!w.message.trim() && !w.images.length) return (await log('rien envoyé : message et photos vides'), 0);
+  if (!force && lastTalk && now.getTime() - new Date(lastTalk).getTime() < w.repeat_days * 86_400_000) {
+    const days = Math.floor((now.getTime() - new Date(lastTalk).getTime()) / 86_400_000);
+    await log(`pas envoyé : conversation il y a ${days ? `${days} jour(s)` : "moins d'un jour"} (accueil renvoyé seulement après ${w.repeat_days} jours sans message)`);
+    return 0;
+  }
   // one welcome per client even if Meta delivers several messages at once
   const lock = `wa:welcome:${lead.phone_e164}`;
-  if (await ctx.env.KV.get(lock)) return 0;
+  if (!force && (await ctx.env.KV.get(lock))) return 0;
   await ctx.env.KV.put(lock, '1', { expirationTtl: Math.max(60, Math.min(w.repeat_days * 86_400, 30 * 86_400)) });
   const first = (lead.full_name || '').trim().split(/\s+/)[0] ?? '';
   const text = w.message.replace(/\{nom\}/gi, /^client$/i.test(first) ? '' : first).replace(/ +([👋!,.])/gu, ' $1').replace(/[ \t]{2,}/g, ' ').trim();
@@ -189,6 +196,8 @@ export async function sendWelcome(ctx: AppCtx, lead: Lead, lastTalk: string, now
   }
   if (n) b.update('leads', lead.code, { last_outbound_at: now.toISOString() });
   await b.commit();
+  const failed = parts.length - n;
+  await log(n ? `envoyé : ${n} message(s)${failed ? `, ${failed} en échec (voir la conversation)` : ''}` : 'échec : WhatsApp a refusé l\'envoi (voir la conversation)');
   return n;
 }
 
