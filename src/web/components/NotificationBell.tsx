@@ -85,7 +85,7 @@ export function NotificationBell() {
               <span className="truncate">{n.title}</span>
               <span className="ms-auto shrink-0 text-[10px] font-normal text-muted-foreground">{relative(n.created_at)}</span>
             </span>
-            {n.body && <span className="line-clamp-2 text-xs text-muted-foreground">{n.body}</span>}
+            {n.body && <span className={cn("text-xs text-muted-foreground", n.kind === "sheet_changed" ? "whitespace-pre-line" : "line-clamp-2")}>{n.body}</span>}
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>

@@ -155,7 +155,8 @@ describe('orders sheet history (who changed what)', () => {
     expect((await store.list('payments')).filter((p) => p.lead_code === badr.code).reduce((a, p) => a + p.amount, 0)).toBe(1300);
     const notes = (await store.list('notifications')).filter((n) => n.kind === 'sheet_changed');
     expect(notes.length).toBeGreaterThan(0);
-    expect(notes[0].body).toContain('Fournisseur');
+    expect(notes[0].title).toContain('Fournisseur');
+    expect(notes[0].body).toBe('Ligne 3 · Badr · X2\nmafloor prix : 900 → 1000\nPrix final : 1200 → 1300');
   });
 
   it('a changed phone / REF is one edit (not removed + added), and a removed row keeps its old values', async () => {

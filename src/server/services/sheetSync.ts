@@ -63,6 +63,24 @@ export function diffCells(before: Record<string, string>, after: Record<string, 
   const cols = [...new Set([...Object.keys(before), ...Object.keys(after)])];
   return cols.filter((c) => (before[c] ?? '') !== (after[c] ?? '')).map((c) => ({ col: c, old: before[c] ?? '', new: after[c] ?? '' }));
 }
+/** "Ligne 55 · Karim · R12 \n Prix final : 1200 → 1300" for each edited / removed row (for the admins' notification). */
+export function changeDetails(entries: { kind: string; line: number; label: string; changes: CellChange[] | null }[], max = 700): string {
+  const v = (s: string) => (s === '' ? '(vide)' : s.length > 40 ? s.slice(0, 39) + '…' : s);
+  const blocks = entries.map((e) => {
+    const head = [`Ligne ${e.line}`, e.label].filter(Boolean).join(' · ');
+    if (e.kind === 'removed') return `${head} : ligne supprimée`;
+    const cells = (e.changes ?? []).map((c) => `${c.col.trim() || 'colonne'} : ${v(c.old)} → ${v(c.new)}`);
+    return [head, ...cells].join('\n');
+  });
+  let out = '';
+  for (const [i, block] of blocks.entries()) {
+    const next = out ? `${out}\n\n${block}` : block;
+    if (next.length > max) return `${out || block.slice(0, max)}\n… +${blocks.length - i} autre(s), voir l'historique`;
+    out = next;
+  }
+  return out;
+}
+
 const labelOf = (c: Record<string, string> | undefined) => {
   if (!c) return '';
   const get = (n: string) => Object.entries(c).find(([k]) => up(k) === n)?.[1] ?? '';
@@ -495,9 +513,9 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
     const humans = editors.filter((x) => !x.app);
     if (sensitive.length && (humans.length || !editors.length)) {
       const who = humans.length ? humans.map((x) => x.name).join(', ') : 'auteur inconnu';
-      const what = `${sensitive.filter((e) => e.kind === 'edited').length} modifiée(s), ${sensitive.filter((e) => e.kind === 'removed').length} supprimée(s)`;
+      const body = changeDetails(sensitive);
       for (const u of users.filter((x) => x.role === 'admin' && x.active)) {
-        notify(b, pushes, { user_id: u.id, kind: 'sheet_changed', title: 'Feuille commandes modifiée', body: `${what} · ${who} · ${sensitive.map((e) => `ligne ${e.line} ${e.label}`).join(', ').slice(0, 160)}`, now });
+        notify(b, pushes, { user_id: u.id, kind: 'sheet_changed', title: `Feuille commandes modifiée par ${who}`, body, now });
       }
     }
   }
