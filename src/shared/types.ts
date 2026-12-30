@@ -161,6 +161,7 @@ export interface ResellerStatus {
 /** 'active' is the status that counts as a working partner (inactivity alerts, totals). */
 export const DEFAULT_RESELLER_STATUSES: ResellerStatus[] = [
   { id: 'new', label: 'Nouveau contact', color: '#64748b' },
+  { id: 'no_answer', label: 'Pas de réponse', color: '#94a3b8' },
   { id: 'contacted', label: 'Contacté', color: '#3b82f6' },
   { id: 'interested', label: 'Intéressé', color: '#f59e0b' },
   { id: 'active', label: 'Partenaire actif', color: '#10b981' },

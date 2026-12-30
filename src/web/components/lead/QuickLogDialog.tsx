@@ -4,6 +4,7 @@ import { CalculatorDialog } from '@/components/orders/Calculator';
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { planAfterCall } from '@shared/reminders';
+import { pickableOutcomes } from '@shared/outcomes';
 import { LOST_REASONS, type Lead, type LeadCard } from '@shared/types';
 import { formatPhone } from '@shared/phone';
 import { Button } from '@/components/ui/button';
@@ -18,12 +19,8 @@ import { useStageDialogs } from './StageDialogs';
 
 type MiniLead = Pick<LeadCard, 'code' | 'full_name' | 'phone_e164' | 'call_attempts' | 'stage' | 'updated_at'> & Partial<LeadCard>;
 
-const PRESETS: { label: string; ms: number | 'tomorrow' | null }[] = [
-  { label: '+1h', ms: 3_600_000 },
-  { label: 'Tomorrow', ms: 'tomorrow' },
-  { label: '+2d', ms: 2 * 86_400_000 },
-  { label: '+1w', ms: 7 * 86_400_000 },
-];
+const HOURS = [1, 2, 3, 4, 5, 6];
+const DAYS = [1, 2, 3, 4, 5, 6, 7];
 
 /** A tap on "Appeler" that is cancelled within this time counts as a mistake (no result needed). */
 const MISTAKE_MS = 20_000;
@@ -41,7 +38,9 @@ export default function QuickLogDialog({ lead, onClose, onBack, startedAt }: { l
   const boot = useBoot();
   const qc = useQueryClient();
   const { openWon, openLost } = useStageDialogs();
+  const outcomes = useMemo(() => pickableOutcomes(boot.outcomes), [boot.outcomes]);
   const [outcome, setOutcome] = useState('');
+  const [preset, setPresetKey] = useState('');
   const [note, setNote] = useState('');
   const [when, setWhen] = useState(''); // datetime-local (org tz)
   const [touched, setTouched] = useState(false);
@@ -107,22 +106,25 @@ export default function QuickLogDialog({ lead, onClose, onBack, startedAt }: { l
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement).tagName;
       if (tag !== 'INPUT' && tag !== 'TEXTAREA' && /^[1-9]$/.test(e.key)) {
-        const o = boot.outcomes[Number(e.key) - 1];
+        const o = outcomes[Number(e.key) - 1];
         if (o) setOutcome(o.id);
       }
       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && outcome && !nameMissing) save.mutate();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [boot.outcomes, outcome, save, nameMissing]);
+  }, [outcomes, outcome, save, nameMissing]);
 
-  const setPreset = (p: (typeof PRESETS)[number]) => {
+  /** +N hours from now, or +N days at the same time (moved to the opening hour when that falls outside working hours). */
+  const setPreset = (unit: 'h' | 'd', n: number) => {
     setTouched(true);
     setNoFollowup(false);
-    if (p.ms === 'tomorrow') {
-      const d = new Date(Date.now() + 86_400_000);
-      setWhen(toLocalInput(d.toISOString()).slice(0, 11) + boot.settings.working_hours.start);
-    } else if (typeof p.ms === 'number') setWhen(toLocalInput(new Date(Date.now() + p.ms).toISOString()));
+    setPresetKey(`${unit}${n}`);
+    if (unit === 'h') return setWhen(toLocalInput(new Date(Date.now() + n * 3_600_000).toISOString()));
+    const v = toLocalInput(new Date(Date.now() + n * 86_400_000).toISOString());
+    const { start, end } = boot.settings.working_hours;
+    const time = v.slice(11, 16);
+    setWhen(time < start || time > end ? v.slice(0, 11) + start : v);
   };
 
   const [calcOpen, setCalcOpen] = useState(false);
@@ -157,7 +159,7 @@ export default function QuickLogDialog({ lead, onClose, onBack, startedAt }: { l
           <fieldset>
             <legend className="sr-only">{t('call.outcome')}</legend>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {boot.outcomes.map((o, i) => (
+              {outcomes.map((o, i) => (
                 <button
                   type="button"
                   key={o.id}
@@ -234,30 +236,32 @@ export default function QuickLogDialog({ lead, onClose, onBack, startedAt }: { l
               <Label htmlFor="ql-when" className="flex items-center gap-1.5">
                 <CalendarClock className="size-3.5" /> {t('call.next')}
               </Label>
-              <div className="flex flex-wrap gap-1.5">
-                {PRESETS.map((p) => (
-                  <button type="button" key={p.label} onClick={() => setPreset(p)} className="rounded-full border px-2.5 py-1 text-xs hover:bg-muted">
-                    {p.label}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTouched(true);
-                    setNoFollowup(true);
-                  }}
-                  className={cn('rounded-full border px-2.5 py-1 text-xs', noFollowup && 'border-primary bg-accent')}
-                >
-                  {t('call.noFollowup')}
-                </button>
-              </div>
+              <PresetRow label="Dans (heures)" items={HOURS.map((n) => ({ key: `h${n}`, text: `${n} h`, on: () => setPreset('h', n) }))} active={noFollowup ? '' : preset} />
+              <PresetRow
+                label="Dans (jours)"
+                items={DAYS.map((n) => ({ key: `d${n}`, text: n === 1 ? 'Demain' : `${n} j`, on: () => setPreset('d', n) }))}
+                active={noFollowup ? '' : preset}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setTouched(true);
+                  setNoFollowup(true);
+                  setPresetKey('');
+                }}
+                className={cn('h-11 rounded-xl border text-sm font-medium transition-colors', noFollowup ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-muted')}
+              >
+                {t('call.noFollowup')}
+              </button>
               {!noFollowup && (
                 <Input
                   id="ql-when"
                   type="datetime-local"
                   value={when}
+                  className="h-11"
                   onChange={(e) => {
                     setTouched(true);
+                    setPresetKey('');
                     setWhen(e.target.value);
                   }}
                 />
@@ -289,5 +293,29 @@ export default function QuickLogDialog({ lead, onClose, onBack, startedAt }: { l
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function PresetRow({ label, items, active }: { label: string; items: { key: string; text: string; on: () => void }[]; active: string }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-xs text-muted-foreground">{label}</span>
+      <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-7">
+        {items.map((it) => (
+          <button
+            type="button"
+            key={it.key}
+            onClick={it.on}
+            aria-pressed={active === it.key}
+            className={cn(
+              'h-11 rounded-xl border text-sm font-semibold transition-colors active:scale-[0.97]',
+              active === it.key ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-muted',
+            )}
+          >
+            {it.text}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }

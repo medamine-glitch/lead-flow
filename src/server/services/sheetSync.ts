@@ -5,6 +5,7 @@
  * The row fingerprint (sha1 of the row, 16 hex chars) and the row keys must never change: a state saved by one runner
  * is reused by the other, and a different fingerprint would make every row look edited.
  */
+import { canonicalOutcome } from '../../shared/outcomes';
 import { createHash } from 'node:crypto';
 import { newId, randomCode } from '../../shared/ids';
 import { normalizePhone } from '../../shared/phone';
@@ -391,6 +392,8 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
       const t = status.toLowerCase();
       if (!t) return '';
       if (/^(false num|false number|incorrect number)/.test(t)) return 'wrong_number';
+      const canon = canonicalOutcome(t);
+      if (canon && outcomeIds.has(canon)) return canon;
       const id = slug(t);
       if (outcomeIds.has(id)) return id;
       if (id.length < 2 || ((counts.get(t) ?? 0) < 2 && !/^done/.test(t)) || total >= 30) return '';

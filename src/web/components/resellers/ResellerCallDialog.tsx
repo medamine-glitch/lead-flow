@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input, Select, Textarea } from '@/components/ui/input';
 import { api, ApiError } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import { CATEGORY_LABEL, categoryOfRow, resellerName, type ResellerRow, type RStatus } from './ResellerForm';
+import { CATEGORY_LABEL, categoryOfRow, resellerName, WhatsAppButton, type ResellerRow, type RStatus } from './ResellerForm';
 
 /** The activity cell, whatever its column was called in the imported file. */
 export function activityOf(r: { extra: Record<string, string> | null }) {
@@ -48,7 +48,10 @@ export function ResellerCallDialog({ reseller, statuses, lastNote, onClose }: { 
       <DialogContent className="max-h-[92dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{resellerName(reseller)}</DialogTitle>
-          <DialogDescription>{formatPhone(reseller.phone_e164)}</DialogDescription>
+          <DialogDescription className="flex items-center gap-2">
+            <span>{formatPhone(reseller.phone_e164)}</span>
+            <WhatsAppButton phone={reseller.phone_e164} className="ms-auto h-9 px-3 text-sm" />
+          </DialogDescription>
         </DialogHeader>
         <form className="flex flex-col gap-4 text-sm" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
           <div className="flex flex-col gap-1.5">

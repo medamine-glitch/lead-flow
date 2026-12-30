@@ -39,7 +39,7 @@ export function statusFromCalls(stored: string, lead: Pick<Lead, 'last_outcome' 
   const o = lead?.last_outcome ?? '';
   const called = !!o || (lead?.call_attempts ?? 0) > 0 || !!lead?.last_call_at;
   if (!called) return 'new';
-  const want = ['interested', 'thinking'].includes(o) ? 'interested' : o === 'became_client' ? 'active' : ['not_interested', 'didnt_like_service'].includes(o) ? 'not_interested' : 'contacted';
+  const want = ['interested', 'thinking'].includes(o) ? 'interested' : o === 'became_client' ? 'active' : ['not_interested', 'didnt_like_service'].includes(o) ? 'not_interested' : o === 'no_answer' ? 'no_answer' : 'contacted';
   return has(want) ? want : has('contacted') ? 'contacted' : 'new';
 }
 /** Revendeur (resells our tiles) or poseur (installer who buys for their jobs). */
@@ -335,6 +335,7 @@ function statusOf(v: string, statuses: ResellerStatus[]): string {
   const has = (id: string) => statuses.some((x) => x.id === id);
   if (/(not|non|pas|jamais) (encore )?(contact|appel)|uncontacted/.test(s) && has('new')) return 'new';
   if (/pas interess|not interest|refus/.test(s) && has('not_interested')) return 'not_interested';
+  if (/^(sr|nr|no answer|sans rep|pas de rep|ne repond|injoignable|repondeur)/.test(s) && has('no_answer')) return 'no_answer';
   if (/inacti|stop|arret|ferme|bloqu/.test(s) && has('inactive')) return 'inactive';
   if (/interess/.test(s) && has('interested')) return 'interested';
   if (/contacte|appele/.test(s) && has('contacted')) return 'contacted';

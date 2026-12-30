@@ -21,6 +21,12 @@ export async function loadSettings(ctx: AppCtx): Promise<Settings> {
     else if (val !== null && val !== undefined && val !== '') s[r.key] = val;
   }
   const settings = s as unknown as Settings;
+  // "Pas de réponse" was added to the revendeur statuses after some lists were saved: add it to those too
+  if (Array.isArray(settings.reseller_statuses) && !settings.reseller_statuses.some((x) => x.id === 'no_answer')) {
+    const at = settings.reseller_statuses.findIndex((x) => x.id === 'new') + 1;
+    settings.reseller_statuses = [...settings.reseller_statuses];
+    settings.reseller_statuses.splice(at, 0, { id: 'no_answer', label: 'Pas de réponse', color: '#94a3b8' });
+  }
   if (ctx.env.APP_TIMEZONE && !rows.some((r) => r.key === 'timezone')) settings.timezone = ctx.env.APP_TIMEZONE;
   if (!settings.whatsapp_display_number && ctx.env.WHATSAPP_DISPLAY_NUMBER) settings.whatsapp_display_number = ctx.env.WHATSAPP_DISPLAY_NUMBER;
   return settings;
