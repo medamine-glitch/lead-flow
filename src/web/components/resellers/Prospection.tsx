@@ -8,7 +8,10 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input, Select } from '@/components/ui/input';
 import { EmptyState } from '@/components/ui/misc';
+import { useQuickLog } from '@/components/lead/QuickLogContext';
+import { useBoot } from '@/hooks/useBoot';
 import { useOpenLead } from '@/hooks/useLeads';
+import { relative } from '@/lib/format';
 import { api, ApiError } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { CATEGORY_LABEL, categoryOfRow, resellerName, WhatsAppButton, type ResellerRow, type RStatus } from './ResellerForm';
@@ -34,6 +37,8 @@ type Row = ResellerRow & { lead: CallInfo | null };
  */
 export function Prospection({ rows, statuses }: { rows: Row[]; statuses: RStatus[] }) {
   const qc = useQueryClient();
+  const boot = useBoot();
+  const { openQuickLog, startCall } = useQuickLog();
   const openLead = useOpenLead();
   const [group, setGroup] = useState(statuses[0]?.id ?? 'all');
   const [q, setQ] = useState('');
@@ -58,7 +63,7 @@ export function Prospection({ rows, statuses }: { rows: Row[]; statuses: RStatus
         return (
           (!city || (r.city || '—') === city) &&
           (!category || categoryOfRow(r) === category) &&
-          (!needle || `${r.name} ${r.company} ${r.city} ${r.phone_raw} ${r.phone_e164} ${r.note} ${r.lead?.last_note ?? ''}`.toLowerCase().includes(needle))
+          (!needle || `${r.name} ${r.company} ${r.city} ${r.phone_raw} ${r.phone_e164} ${r.note} ${r.lead?.last_note ?? ''} ${r.lead?.last_outcome ?? ''}`.toLowerCase().includes(needle))
         );
       }),
     [rows, q, city, category],
@@ -129,7 +134,8 @@ export function Prospection({ rows, statuses }: { rows: Row[]; statuses: RStatus
           <CardContent className="divide-y p-0">
             {list.map((r) => {
               const phone = r.phone_e164 || r.lead?.phone_e164 || '';
-              const note = r.note || r.lead?.last_note;
+              const l = r.lead;
+              const out = l?.last_outcome ? boot.outcome(l.last_outcome) : undefined;
               const st = statuses.find((s) => s.id === r.status);
               return (
                 <div key={r.id} className="flex flex-col gap-2 px-4 py-3 lg:flex-row lg:items-center lg:gap-4">
@@ -140,7 +146,12 @@ export function Prospection({ rows, statuses }: { rows: Row[]; statuses: RStatus
                       {r.city && <span className="text-xs text-muted-foreground">· {r.city}</span>}
                     </div>
                     <p className="truncate text-xs text-muted-foreground">{[r.company && r.name, formatPhone(phone)].filter(Boolean).join(' · ')}</p>
-                    {note && <p className="mt-0.5 line-clamp-1 text-xs italic text-muted-foreground">« {note} »</p>}
+                    {l?.last_note && <p className="mt-0.5 line-clamp-2 text-xs italic text-muted-foreground">« {l.last_note} »</p>}
+                    {r.note && r.note !== l?.last_note && <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">Note : {r.note}</p>}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs lg:w-56">
+                    {out ? <Badge color={out.color}>{out.label}</Badge> : <Badge variant="secondary">Pas encore appelé</Badge>}
+                    {l?.last_call_at && <span className="text-muted-foreground">{relative(l.last_call_at)} · {l.call_attempts} appel{l.call_attempts > 1 ? 's' : ''}</span>}
                   </div>
                   <Select
                     className="h-8 w-full text-xs lg:w-44"
@@ -154,10 +165,15 @@ export function Prospection({ rows, statuses }: { rows: Row[]; statuses: RStatus
                   </Select>
                   <div className="flex shrink-0 gap-1.5">
                     <Button size="sm" variant="outline" asChild>
-                      <a href={`tel:${phone}`} aria-label={`Appeler ${resellerName(r)}`}><Phone /> Appeler</a>
+                      <a href={`tel:${phone}`} onClick={() => l && startCall(l)} aria-label={`Appeler ${resellerName(r)}`}><Phone /> Appeler</a>
                     </Button>
                     <WhatsAppButton phone={phone} />
-                    {r.lead && <Button size="icon-sm" variant="ghost" onClick={() => openLead(r.lead!.code)} aria-label="Fiche client" title="Fiche client"><ExternalLink /></Button>}
+                    {l && (
+                      <>
+                        <Button size="sm" onClick={() => openQuickLog(l)}><PhoneCall /> Résultat</Button>
+                        <Button size="icon-sm" variant="ghost" onClick={() => openLead(l.code)} aria-label="Fiche client" title="Fiche client"><ExternalLink /></Button>
+                      </>
+                    )}
                   </div>
                 </div>
               );

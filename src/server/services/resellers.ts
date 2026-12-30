@@ -28,6 +28,20 @@ type Deal = RowOf<'deals'>;
 
 /** Old status id (before the editable list): 'prospect' is now 'new'. */
 export const normStatus = (s: string) => (s === 'prospect' || !s ? 'new' : s);
+
+/**
+ * Revendeurs called before they had their own statuses still carry the old 'prospect': their status comes from
+ * the last call result on their client card (nothing is lost; setting a status by hand replaces it).
+ */
+export function statusFromCalls(stored: string, lead: Pick<Lead, 'last_outcome' | 'call_attempts' | 'last_call_at'> | undefined, statuses: ResellerStatus[]): string {
+  if (stored && stored !== 'prospect') return stored;
+  const has = (id: string) => statuses.some((s) => s.id === id);
+  const o = lead?.last_outcome ?? '';
+  const called = !!o || (lead?.call_attempts ?? 0) > 0 || !!lead?.last_call_at;
+  if (!called) return 'new';
+  const want = ['interested', 'thinking'].includes(o) ? 'interested' : o === 'became_client' ? 'active' : ['not_interested', 'didnt_like_service'].includes(o) ? 'not_interested' : 'contacted';
+  return has(want) ? want : has('contacted') ? 'contacted' : 'new';
+}
 /** Revendeur (resells our tiles) or poseur (installer who buys for their jobs). */
 export const RESELLER_CATEGORIES = ['revendeur', 'poseur'] as const;
 
@@ -124,7 +138,7 @@ export async function listResellers(ctx: AppCtx) {
       ? { code: l.code, full_name: l.full_name, phone_e164: l.phone_e164, stage: l.stage, updated_at: l.updated_at, last_outcome: l.last_outcome, last_note: l.last_note, last_call_at: l.last_call_at, next_followup_at: l.next_followup_at, call_attempts: l.call_attempts, assigned_to: l.assigned_to }
       : null;
   };
-  const rows = resellers.map((r) => ({ ...publicReseller(r), status: normStatus(r.status), stats: statsFor(byLead.get(r.lead_code) ?? [], settings.product_costs.tiles_per_m2, now), lead: callInfo(r.lead_code) }));
+  const rows = resellers.map((r) => ({ ...publicReseller(r), status: statusFromCalls(r.status, leadBy.get(r.lead_code), settings.reseller_statuses), stats: statsFor(byLead.get(r.lead_code) ?? [], settings.product_costs.tiles_per_m2, now), lead: callInfo(r.lead_code) }));
   rows.sort((a, b) => b.stats.revenue - a.stats.revenue || (a.company || a.name).localeCompare(b.company || b.name));
   const sum = (f: (s: ResellerStats) => number) => r2(rows.reduce((a, r) => a + f(r.stats), 0));
   return {
@@ -143,7 +157,7 @@ function groupDeals(deals: Deal[]) {
 
 export async function resellerDetail(ctx: AppCtx, id: string) {
   await ensureResellers(ctx);
-  const [{ resellers, deals, payments, orders }, settings] = await Promise.all([ctx.store.listMany(['resellers', 'deals', 'payments', 'orders'] as const), loadSettings(ctx)]);
+  const [{ resellers, deals, payments, orders, leads }, settings] = await Promise.all([ctx.store.listMany(['resellers', 'deals', 'payments', 'orders', 'leads'] as const), loadSettings(ctx)]);
   const r = resellers.find((x) => x.id === id);
   if (!r) throw notFound('reseller not found');
   const tz = settings.timezone;
@@ -173,7 +187,7 @@ export async function resellerDetail(ctx: AppCtx, id: string) {
     .sort((a, b) => (a.at < b.at ? 1 : -1));
   const paid = r2(payments.filter((p) => r.lead_code && p.lead_code === r.lead_code).reduce((a, p) => a + p.amount, 0));
   const appOrders = orders.filter((o) => o.reseller_id === r.id || (r.lead_code && o.lead_code === r.lead_code)).sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
-  return { statuses: settings.reseller_statuses, reseller: { ...publicReseller(r), status: normStatus(r.status) }, stats, paid, months: [...months.values()].reverse(), deals: list, orders: appOrders, alert_days: settings.reseller_alert_days };
+  return { statuses: settings.reseller_statuses, reseller: { ...publicReseller(r), status: statusFromCalls(r.status, leads.find((l) => l.code === r.lead_code), settings.reseller_statuses) }, stats, paid, months: [...months.values()].reverse(), deals: list, orders: appOrders, alert_days: settings.reseller_alert_days };
 }
 
 /** Find the CRM client with this phone, or create one; mark it as a reseller client. */

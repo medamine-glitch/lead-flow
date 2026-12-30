@@ -4,7 +4,7 @@ import { resetMemoryLimits } from '../src/server/lib/ratelimit';
 import { getStore, resetMemoryStore } from '../src/server/store';
 import { Batch } from '../src/server/store/Store';
 import { categoryOf, guessHeaderRow, guessMapping, parseCsv, splitEmails } from '../src/shared/importTable';
-import { resellerQuote } from '../src/server/services/resellers';
+import { resellerQuote, statusFromCalls } from '../src/server/services/resellers';
 import { authed, login, testEnv } from './helpers';
 
 type App = ReturnType<typeof createApp>;
@@ -237,7 +237,7 @@ describe('resellers', () => {
     const bad = await app.request(`/api/resellers/${r.id}`, authed(admin, { method: 'PATCH', body: JSON.stringify({ status: 'interested_x' }) }), env);
     expect(bad.status).toBe(400);
     expect((await app.request(`/api/resellers/${r.id}`, authed(admin, { method: 'PATCH', body: JSON.stringify({ status: 'interested' }) }), env)).status).toBe(200);
-    const list = await json<{ statuses: { id: string }[]; resellers: { id: string; status: string }[] }>(await app.request('/api/resellers', authed(admin), env));
+    const list = await json<{ statuses: { id: string; label: string; color: string }[]; resellers: { id: string; status: string }[] }>(await app.request('/api/resellers', authed(admin), env));
     expect(list.statuses.map((s) => s.id)).toContain('not_interested');
     expect(list.resellers.find((x) => x.id === r.id)?.status).toBe('interested');
     // a call on a reseller schedules nothing
@@ -246,12 +246,17 @@ describe('resellers', () => {
     const store = await getStore(env);
     expect((await store.list('reminders')).filter((x) => x.lead_code === r.lead_code && x.status === 'open')).toHaveLength(0);
     expect((await store.get('leads', r.lead_code))?.next_followup_at).toBe('');
-    // old 'prospect' rows read as 'new'
+    // old 'prospect' rows take their status from the last call result (called: no answer -> Contacté)
     const b = new Batch(store);
     b.update('resellers', r.id, { status: 'prospect' });
     await b.commit();
-    const again = await json<{ resellers: { id: string; status: string }[] }>(await app.request('/api/resellers', authed(admin), env));
-    expect(again.resellers.find((x) => x.id === r.id)?.status).toBe('new');
+    const again = await json<{ resellers: { id: string; status: string; lead: { last_outcome: string } }[] }>(await app.request('/api/resellers', authed(admin), env));
+    expect(again.resellers.find((x) => x.id === r.id)).toMatchObject({ status: 'contacted', lead: { last_outcome: 'no_answer' } });
+    const st = list.statuses as never;
+    expect(statusFromCalls('prospect', { last_outcome: 'interested', call_attempts: 1, last_call_at: 'x' }, st)).toBe('interested');
+    expect(statusFromCalls('prospect', { last_outcome: 'became_client', call_attempts: 1, last_call_at: 'x' }, st)).toBe('active');
+    expect(statusFromCalls('prospect', { last_outcome: '', call_attempts: 0, last_call_at: '' }, st)).toBe('new');
+    expect(statusFromCalls('inactive', { last_outcome: 'interested', call_attempts: 1, last_call_at: 'x' }, st)).toBe('inactive');
   });
 
   it('prices: delivery added per box unless included', () => {
