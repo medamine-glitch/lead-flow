@@ -16,6 +16,7 @@ import { clearPersisted } from '@/lib/persist';
 import { useI18n, type Locale, type TKey } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { NotificationBell } from './NotificationBell';
+import { OfflineBanner } from './OfflineBanner';
 import { QuickLogProvider } from './lead/QuickLogContext';
 import { StageDialogsProvider } from './lead/StageDialogs';
 
@@ -138,6 +139,7 @@ export function AppShell() {
           </div>
         </header>
 
+        <OfflineBanner />
         <main className="flex-1 px-3 pb-24 pt-4 lg:px-6 lg:pb-8">
           <Outlet />
         </main>
