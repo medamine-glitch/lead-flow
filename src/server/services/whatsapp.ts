@@ -3,7 +3,7 @@ import { normalizePhone } from '../../shared/phone';
 import type { Tracking } from '../../shared/schemas';
 import type { Attribution, Lead } from '../../shared/types';
 import { nextStatus, windowOpen } from '../../shared/whatsapp';
-import type { AppCtx } from '../context';
+import { loadSettings, type AppCtx } from '../context';
 import type { SessionUser } from '../env';
 import { HttpError, badRequest } from '../lib/http';
 import { parseWebhook, sendWhatsApp, whatsappConfigured, type InboundMessage } from '../lib/whatsappApi';
@@ -51,6 +51,8 @@ async function processInbound(ctx: AppCtx, m: InboundMessage): Promise<void> {
   let lead: Lead;
   let created = false;
 
+  // last message either way before this one (for the automatic welcome)
+  const lastTalk = known ? [known.last_inbound_at, known.last_outbound_at].filter(Boolean).sort().pop() ?? '' : '';
   const lastActivity = known ? known.last_inbound_at || known.created_at : '';
   const isContinuation = !!known && !!lastActivity && now.getTime() - new Date(lastActivity).getTime() < RETURN_AFTER_MS;
   if (known && isContinuation) {
@@ -133,7 +135,61 @@ async function processInbound(ctx: AppCtx, m: InboundMessage): Promise<void> {
   seen.add(m.id);
   if (seen.size > 5000) seen.clear();
   dispatchPushes(ctx, pushes);
+  if (lead.source !== 'revendeur' && whatsappConfigured(ctx.env)) {
+    ctx.waitUntil(sendWelcome(ctx, lead, lastTalk, now).catch((e) => console.error('wa welcome', (e as Error).message)));
+  }
   if (created && capiHook) ctx.waitUntil(capiHook(ctx, lead, 'Contact').catch(() => {}));
+}
+
+/**
+ * Automatic welcome (Settings › WhatsApp): the admin's message then the product photos, to a client who writes for the
+ * first time, or again after `repeat_days` without any message either way. Free: the client opened the 24 h window.
+ * Sent as "Auto" in the chat; the lead stays where it is (the agent still calls).
+ */
+export async function sendWelcome(ctx: AppCtx, lead: Lead, lastTalk: string, now: Date, send: typeof sendWhatsApp = sendWhatsApp): Promise<number> {
+  const { wa_welcome: w } = await loadSettings(ctx);
+  if (!w?.enabled || (!w.message.trim() && !w.images.length)) return 0;
+  if (lastTalk && now.getTime() - new Date(lastTalk).getTime() < w.repeat_days * 86_400_000) return 0;
+  // one welcome per client even if Meta delivers several messages at once
+  const lock = `wa:welcome:${lead.phone_e164}`;
+  if (await ctx.env.KV.get(lock)) return 0;
+  await ctx.env.KV.put(lock, '1', { expirationTtl: Math.max(60, Math.min(w.repeat_days * 86_400, 30 * 86_400)) });
+  const first = (lead.full_name || '').trim().split(/\s+/)[0] ?? '';
+  const text = w.message.replace(/\{nom\}/gi, /^client$/i.test(first) ? '' : first).replace(/ +([👋!,.])/gu, ' $1').replace(/[ \t]{2,}/g, ' ').trim();
+  const to = lead.phone_e164.replace(/\D/g, '');
+  const b = new Batch(ctx.store);
+  let n = 0;
+  const parts: ({ kind: 'text'; body: string } | { kind: 'image'; link: string })[] = [
+    ...(text ? [{ kind: 'text' as const, body: text }] : []),
+    ...w.images.map((link) => ({ kind: 'image' as const, link })),
+  ];
+  for (const part of parts) {
+    let waId = '';
+    let status = 'sent';
+    let error = '';
+    try {
+      waId = await send(ctx.env, to, part);
+      n++;
+    } catch (e) {
+      status = 'failed';
+      error = (e as Error).message.slice(0, 300);
+    }
+    b.append('messages', {
+      wa_message_id: waId || newId('local_'),
+      lead_code: lead.code,
+      direction: 'out',
+      type: part.kind,
+      body: part.kind === 'text' ? part.body : `🖼️ Photo (accueil automatique)`,
+      media_ref: part.kind === 'image' ? { id: '', link: part.link } : null,
+      status,
+      error,
+      sent_by: 'auto',
+      created_at: new Date(now.getTime() + n).toISOString(),
+    });
+  }
+  if (n) b.update('leads', lead.code, { last_outbound_at: now.toISOString() });
+  await b.commit();
+  return n;
 }
 
 async function applyStatuses(ctx: AppCtx, statuses: { id: string; status: string; error: string }[]): Promise<void> {

@@ -159,6 +159,16 @@ export interface ResellerStatus {
   color: string;
 }
 /** 'active' is the status that counts as a working partner (inactivity alerts, totals). */
+export interface WaWelcome {
+  enabled: boolean;
+  /** {nom} is replaced by the client's first name (or removed). */
+  message: string;
+  /** Public links of the photos (served from /api/media/<id>). */
+  images: string[];
+  /** Send the welcome again when nobody wrote for this many days. */
+  repeat_days: number;
+}
+
 export const DEFAULT_RESELLER_STATUSES: ResellerStatus[] = [
   { id: 'new', label: 'Nouveau contact', color: '#64748b' },
   { id: 'no_answer', label: 'Pas de réponse', color: '#94a3b8' },
@@ -186,6 +196,8 @@ export interface Settings {
   whatsapp_prefill: string;
   whatsapp_display_number: string;
   quick_replies: string[];
+  /** Automatic WhatsApp welcome (text + photos) to a client who writes to us. */
+  wa_welcome: WaWelcome;
   capi_enabled: boolean;
   daily_summary_time: string;
   public_api_key_version: number;
@@ -284,6 +296,12 @@ export const DEFAULT_SETTINGS: Settings = {
     'We tried to call you, please let us know when you are available.',
     'Here is our price list. Do you have any questions?',
   ],
+  wa_welcome: {
+    enabled: false,
+    message: 'Bonjour {nom} 👋\nMerci de nous avoir contacté ! Voici quelques photos de nos dalles. Un conseiller vous appelle très vite.',
+    images: [],
+    repeat_days: 7,
+  },
   capi_enabled: false,
   daily_summary_time: '08:30',
   public_api_key_version: 1,

@@ -25,6 +25,11 @@ export function setupPersistence(qc: QueryClient): void {
     clearTimeout(timer);
     timer = setTimeout(() => save(qc), 2000);
   });
+  // closing or reloading right after a change: keep the newest data, not the copy from 2 s before
+  window.addEventListener('pagehide', () => {
+    clearTimeout(timer);
+    save(qc);
+  });
 }
 
 function save(qc: QueryClient): void {

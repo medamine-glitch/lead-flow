@@ -183,3 +183,49 @@ describe('webhook HTTP endpoint', () => {
     void publicApiKey;
   });
 });
+
+describe('automatic WhatsApp welcome', () => {
+  it('sends the message then the photos once, and again after the quiet days', async () => {
+    const { sendWelcome } = await import('../src/server/services/whatsapp');
+    const { upsertSetting } = await import('../src/server/services/leads');
+    const c = await ctx();
+    const b = new Batch(c.store);
+    upsertSetting(b, (await c.store.list('settings')).map((r) => r.key), new Date().toISOString())('wa_welcome', {
+      enabled: true, message: 'Bonjour {nom} 👋 Voici nos dalles.', images: ['https://x.test/api/media/a', 'https://x.test/api/media/b'], repeat_days: 7,
+    });
+    await b.commit();
+    const sent: unknown[] = [];
+    const send = (async (_env: unknown, to: string, part: unknown) => { sent.push([to, part]); return `wamid.out${sent.length}`; }) as never;
+    await processWebhookPayload(c, payload('212612345678', 'Salam', 'wamid.w1'));
+    await processWebhookPayload(c, payload('212600000001', 'Salam', 'wamid.w2'));
+    const all = await c.store.list('leads');
+    const l1 = all.find((l) => l.phone_e164 === '+212612345678')!;
+    const l2 = all.find((l) => l.phone_e164 === '+212600000001')!;
+    const lead = { ...l1, full_name: 'Karim Alaoui', phone_e164: '+212612345678', source: 'whatsapp' } as never;
+    const now = new Date('2027-01-10T10:00:00Z');
+
+    expect(await sendWelcome(c, lead, '', now, send)).toBe(3);
+    expect(sent[0]).toEqual(['212612345678', { kind: 'text', body: 'Bonjour Karim 👋 Voici nos dalles.' }]);
+    expect(sent[2]).toEqual(['212612345678', { kind: 'image', link: 'https://x.test/api/media/b' }]);
+    const msgs = (await c.store.list('messages')).filter((m) => m.lead_code === l1.code && m.sent_by === 'auto');
+    expect(msgs.map((m) => [m.direction, m.type, m.sent_by])).toEqual([['out', 'text', 'auto'], ['out', 'image', 'auto'], ['out', 'image', 'auto']]);
+
+    // talked 2 days ago: no welcome; same phone twice at once: only one
+    expect(await sendWelcome(c, lead, '2027-01-08T10:00:00Z', now, send)).toBe(0);
+    expect(await sendWelcome(c, lead, '', now, send)).toBe(0);
+    // 8 days quiet (lock expired): welcome again
+    await c.env.KV.delete('wa:welcome:+212612345678');
+    expect(await sendWelcome(c, lead, '2027-01-02T09:00:00Z', now, send)).toBe(3);
+    // unknown name: {nom} removed cleanly
+    sent.length = 0;
+    expect(await sendWelcome(c, { ...l2, full_name: '', phone_e164: '+212600000001' } as never, '', now, send)).toBe(3);
+    expect(sent[0]).toEqual(['212600000001', { kind: 'text', body: 'Bonjour 👋 Voici nos dalles.' }]);
+  });
+
+  it('does nothing when switched off', async () => {
+    const { sendWelcome } = await import('../src/server/services/whatsapp');
+    const c = await ctx();
+    const send = (async () => 'x') as never;
+    expect(await sendWelcome(c, { code: 'L1', full_name: 'A', phone_e164: '+212612345678' } as never, '', new Date(), send)).toBe(0);
+  });
+});

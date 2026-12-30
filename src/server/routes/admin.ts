@@ -4,6 +4,7 @@ import { TAB_NAMES } from '../../shared/tabs';
 import { DEFAULT_SETTINGS } from '../../shared/types';
 import { loadSettings } from '../context';
 import { json, publicOrigin, requireAdmin, router } from '../hono';
+import { newId, randomCode } from '../../shared/ids';
 import { verifyPassword } from '../lib/crypto';
 import { HttpError, badRequest } from '../lib/http';
 import { publicApiKey } from '../lib/publicKey';
@@ -87,6 +88,12 @@ const settingsPatchSchema = z
     whatsapp_prefill: z.string().min(1).max(500),
     whatsapp_display_number: z.string().max(20),
     quick_replies: z.array(z.string().min(1).max(1000)).max(30),
+    wa_welcome: z.object({
+      enabled: z.boolean(),
+      message: z.string().max(1000),
+      images: z.array(z.string().url().max(300)).max(10),
+      repeat_days: z.number().int().min(1).max(365),
+    }),
     capi_enabled: z.boolean(),
     daily_summary_time: z.string().regex(/^\d{2}:\d{2}$/),
     goals: z.object({
@@ -159,6 +166,18 @@ settingsRoutes.patch('/', async (c) => {
 });
 
 settingsRoutes.post('/whatsapp-test', async (c) => c.json(await whatsappCheck(c.env)));
+
+/** Upload a photo for the WhatsApp welcome: stored in KV, served publicly at /api/media/<id> (Meta downloads it from there). */
+settingsRoutes.post('/wa-images', async (c) => {
+  const { data } = await json(c, z.object({ data: z.string().max(7_000_000).regex(/^data:image\/(jpeg|png);base64,/) }));
+  const [head, b64] = data.split(',');
+  const type = head.includes('png') ? 'image/png' : 'image/jpeg';
+  const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+  if (bytes.length > 5_000_000) throw badRequest('image too big (max 5 MB)');
+  const id = newId('img_') + randomCode(10).toLowerCase();
+  await c.env.KV.put(`media:${id}`, bytes, { metadata: { type } });
+  return c.json({ url: `${publicOrigin(c)}/api/media/${id}` });
+});
 
 settingsRoutes.post('/rotate-key', async (c) => {
   const app = c.var.app;

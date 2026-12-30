@@ -23,6 +23,8 @@ export function nextStatus(current: string, incoming: string): string {
 
 export interface MediaRef {
   id: string;
+  /** our own public photo (automatic welcome), shown directly */
+  link?: string;
   mime_type?: string;
   filename?: string;
   caption?: string;

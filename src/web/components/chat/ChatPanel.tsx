@@ -108,7 +108,7 @@ export function ChatPanel({ code, className }: { code: string; className?: strin
           return (
             <div key={m.wa_message_id}>
               {sep && <div className="my-2 text-center"><span className="rounded-lg bg-card/80 px-2 py-0.5 text-[11px] text-muted-foreground shadow-sm">{day}</span></div>}
-              <Bubble m={m} sender={m.direction === 'out' ? boot.userName(m.sent_by) : ''} />
+              <Bubble m={m} sender={m.direction === 'out' ? (m.sent_by === 'auto' ? 'Auto' : boot.userName(m.sent_by)) : ''} />
             </div>
           );
         })}
@@ -225,6 +225,7 @@ function Bubble({ m, sender }: { m: Message; sender: string }) {
           m.status === 'failed' && 'ring-1 ring-destructive',
         )}
       >
+        {media?.link && <img src={media.link} alt="photo" className="mb-1 max-h-64 rounded-xl" loading="lazy" />}
         {media?.id && <MediaView type={m.type} media={media} />}
         {m.body && <p className="whitespace-pre-wrap break-words">{m.body}</p>}
         <div className="mt-0.5 flex items-center justify-end gap-1 text-[10px] opacity-60">

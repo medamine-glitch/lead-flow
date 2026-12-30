@@ -59,6 +59,7 @@ export default function Settings() {
           <TabsTrigger value="reminders">{t('settings.reminders')}</TabsTrigger>
           <TabsTrigger value="goals">Objectifs</TabsTrigger>
           <TabsTrigger value="quote">Devis</TabsTrigger>
+          <TabsTrigger value="wa-welcome">WhatsApp auto</TabsTrigger>
           <TabsTrigger value="stages">{t('settings.stages')}</TabsTrigger>
           <TabsTrigger value="outcomes">{t('settings.outcomes')}</TabsTrigger>
           <TabsTrigger value="integrations">{t('settings.integrations')}</TabsTrigger>
@@ -69,6 +70,7 @@ export default function Settings() {
         <TabsContent value="reminders"><ReminderRules data={data} /></TabsContent>
         <TabsContent value="goals"><GoalsEditor data={data} /></TabsContent>
         <TabsContent value="quote"><QuoteEditor data={data} /></TabsContent>
+        <TabsContent value="wa-welcome"><WaWelcomeEditor data={data} /></TabsContent>
         <TabsContent value="stages"><StagesEditor stages={data.stages} /></TabsContent>
         <TabsContent value="outcomes"><OutcomesEditor outcomes={data.outcomes} /></TabsContent>
         <TabsContent value="integrations"><Integrations data={data} /></TabsContent>
@@ -274,6 +276,102 @@ async function logoDataUrl(file: File): Promise<string> {
     if (url.length < 45000) return url;
   }
   throw new Error('logo trop lourd');
+}
+
+/** A product photo for WhatsApp: JPEG, at most 1600 px, small enough to send fast. */
+async function photoDataUrl(file: File): Promise<string> {
+  const img = await createImageBitmap(file);
+  for (const [max, q] of [[1600, 0.85], [1280, 0.8], [1024, 0.75]] as const) {
+    const k = Math.min(1, max / Math.max(img.width, img.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(img.width * k);
+    canvas.height = Math.round(img.height * k);
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const url = canvas.toDataURL('image/jpeg', q);
+    if (url.length < 1_400_000) return url;
+  }
+  throw new Error('photo trop lourde');
+}
+
+function WaWelcomeEditor({ data }: { data: SettingsData }) {
+  const save = useSave();
+  const [w, setW] = useState(data.settings.wa_welcome);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setW(data.settings.wa_welcome), [data.settings.wa_welcome]);
+  const wa = data.integrations.whatsapp.configured;
+  const add = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setBusy(true);
+    try {
+      const urls: string[] = [];
+      for (const f of [...files].slice(0, 10 - w.images.length)) {
+        const { url } = await api<{ url: string }>('/settings/wa-images', { body: { data: await photoDataUrl(f) } });
+        urls.push(url);
+      }
+      setW((s) => ({ ...s, images: [...s.images, ...urls] }));
+      toast.success(`${urls.length} photo(s) ajoutée(s) : cliquez sur Enregistrer`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Échec');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const move = (i: number, d: -1 | 1) => {
+    const j = i + d;
+    if (j < 0 || j >= w.images.length) return;
+    const images = [...w.images];
+    [images[i], images[j]] = [images[j], images[i]];
+    setW({ ...w, images });
+  };
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Message automatique WhatsApp</CardTitle>
+        <CardDescription>
+          Quand un client vous écrit sur WhatsApp (pub ou direct) pour la première fois, ou après {w.repeat_days} jours sans message, il reçoit
+          automatiquement ce message puis les photos. Gratuit (c'est le client qui écrit en premier). Les revendeurs ne le reçoivent pas.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        {!wa && <p className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">WhatsApp n'est pas connecté : rien ne sera envoyé.</p>}
+        <Toggle label="Activer la réponse automatique" checked={w.enabled} onChange={(v) => setW({ ...w, enabled: v })} />
+        <Field label="Message" hint="{nom} est remplacé par le prénom du client (ou retiré s'il est inconnu). Le message part en premier, puis les photos dans l'ordre.">
+          <Textarea rows={6} maxLength={1000} value={w.message} onChange={(e) => setW({ ...w, message: e.target.value })} />
+        </Field>
+        <Field label={`Photos (${w.images.length}/10)`}>
+          <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+            {w.images.map((src, i) => (
+              <div key={src} className="group relative overflow-hidden rounded-xl border">
+                <img src={src} alt="" className="aspect-square w-full object-cover" />
+                <span className="absolute start-1 top-1 rounded bg-black/60 px-1.5 text-xs text-white">{i + 1}</span>
+                <div className="absolute inset-x-0 bottom-0 flex justify-between bg-black/50 p-1">
+                  <button type="button" className="px-1 text-white" onClick={() => move(i, -1)} aria-label="Avant">←</button>
+                  <button type="button" className="px-1 text-xs text-red-200" onClick={() => setW({ ...w, images: w.images.filter((x) => x !== src) })}>Retirer</button>
+                  <button type="button" className="px-1 text-white" onClick={() => move(i, 1)} aria-label="Après">→</button>
+                </div>
+              </div>
+            ))}
+            {w.images.length < 10 && (
+              <label className={cn('flex aspect-square cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed text-xs text-muted-foreground hover:bg-muted', busy && 'pointer-events-none opacity-60')}>
+                <span className="text-2xl">+</span>
+                {busy ? 'Envoi…' : 'Ajouter'}
+                <input type="file" accept="image/jpeg,image/png,image/webp" multiple className="hidden" onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
+              </label>
+            )}
+          </div>
+        </Field>
+        <Field label="Renvoyer l'accueil après (jours sans aucun message)">
+          <Input type="number" min={1} max={365} className="w-32" value={String(w.repeat_days)} onChange={(e) => setW({ ...w, repeat_days: Math.max(1, Number(e.target.value) || 7) })} />
+        </Field>
+        <Button className="self-end" disabled={save.isPending || busy} onClick={() => save.mutate({ path: '/settings', method: 'PATCH', body: { wa_welcome: w } })}>
+          Enregistrer
+        </Button>
+      </CardContent>
+    </Card>
+  );
 }
 
 function QuoteEditor({ data }: { data: SettingsData }) {

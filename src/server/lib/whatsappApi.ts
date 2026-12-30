@@ -223,12 +223,14 @@ async function call<T>(env: Env, path: string, init: RequestInit = {}, fetchFn: 
 export async function sendWhatsApp(
   env: Env,
   to: string,
-  msg: { kind: 'text'; body: string } | { kind: 'template'; name: string; language: string; params: string[] },
+  msg: { kind: 'text'; body: string } | { kind: 'image'; link: string; caption?: string } | { kind: 'template'; name: string; language: string; params: string[] },
   fetchFn?: typeof fetch,
 ): Promise<string> {
   const body =
     msg.kind === 'text'
       ? { messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'text', text: { preview_url: true, body: msg.body } }
+      : msg.kind === 'image'
+      ? { messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'image', image: { link: msg.link, ...(msg.caption ? { caption: msg.caption } : {}) } }
       : {
           messaging_product: 'whatsapp',
           to,

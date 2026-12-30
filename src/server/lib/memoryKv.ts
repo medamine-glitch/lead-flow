@@ -1,6 +1,6 @@
 /** Minimal KVNamespace implementation (get/put/delete/list with metadata + TTL) for tests, scripts and local tools. */
 export class MemoryKV {
-  store = new Map<string, { value: string; exp?: number; metadata?: unknown }>();
+  store = new Map<string, { value: any; exp?: number; metadata?: unknown }>(); // eslint-disable-line @typescript-eslint/no-explicit-any
   ops = { reads: 0, writes: 0, lists: 0, deletes: 0 };
   now = () => Date.now();
 
@@ -12,7 +12,13 @@ export class MemoryKV {
     return t === 'json' ? JSON.parse(e.value) : e.value;
   }
 
-  async put(key: string, value: string, opts?: { expirationTtl?: number; metadata?: unknown }): Promise<void> {
+  async getWithMetadata(key: string, type?: 'text' | 'json' | 'arrayBuffer'): Promise<{ value: unknown; metadata: unknown }> {
+    const e = this.store.get(key);
+    if (!e || (e.exp && e.exp <= this.now())) return { value: null, metadata: null };
+    return { value: type === 'json' ? JSON.parse(e.value) : e.value, metadata: e.metadata ?? null };
+  }
+
+  async put(key: string, value: string | ArrayBuffer | Uint8Array, opts?: { expirationTtl?: number; metadata?: unknown }): Promise<void> {
     this.ops.writes++;
     this.store.set(key, { value, exp: opts?.expirationTtl ? this.now() + opts.expirationTtl * 1000 : undefined, metadata: opts?.metadata });
   }

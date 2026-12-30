@@ -48,6 +48,14 @@ export function createApp() {
   });
 
   app.get('/health', (c) => c.json({ ok: true }));
+  // photos of the WhatsApp welcome: public (Meta downloads them by link); ids are random
+  app.get('/media/:id', async (c) => {
+    const id = c.req.param('id');
+    if (!/^[a-z0-9_]{6,60}$/i.test(id)) return c.text('not found', 404);
+    const { value, metadata } = await c.env.KV.getWithMetadata<{ type?: string }>(`media:${id}`, 'arrayBuffer');
+    if (!value) return c.text('not found', 404);
+    return new Response(value, { headers: { 'content-type': metadata?.type ?? 'image/jpeg', 'cache-control': 'public, max-age=31536000, immutable' } });
+  });
   app.route('/auth', authRoutes);
   app.route('/public', publicRoutes);
   app.route('/webhooks', webhookRoutes);
