@@ -14,19 +14,25 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 15_000,
+      // keep every page's data (also on the phone, see persist.ts), not only the last 5 minutes' pages
+      // (7 days: browsers fire timers above ~24.8 days at once, which would drop the data immediately)
+      gcTime: 7 * 86_400_000,
       refetchOnWindowFocus: true,
       // Polling pauses automatically when the tab is hidden (refetchIntervalInBackground=false).
       refetchIntervalInBackground: false,
-      retry: (count, err) => !(err instanceof ApiError && err.status < 500) && count < 2,
+      retry: (count, err) => !(err instanceof ApiError && err.status > 0 && err.status < 500) && count < 2,
     },
+    // a button never waits forever: the request is tried even if the phone thinks it is offline, and
+    // fails with a clear message after the timeout in api.ts (the button is then usable again)
+    mutations: { networkMode: 'always', retry: false },
   },
 });
 
 // opened with no internet: show the saved data and wait, instead of failing every request
 onlineManager.setOnline(navigator.onLine);
-setupPersistence(queryClient);
 
-createRoot(document.getElementById('root')!).render(
+// draw the app once the data saved on the device is loaded (a few ms), so pages open with it at once
+setupPersistence(queryClient).finally(() => createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <I18nProvider>
@@ -37,7 +43,7 @@ createRoot(document.getElementById('root')!).render(
       </I18nProvider>
     </QueryClientProvider>
   </StrictMode>,
-);
+));
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {

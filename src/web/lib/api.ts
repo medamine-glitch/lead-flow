@@ -12,17 +12,41 @@ type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
 export async function api<T>(path: string, opts: { method?: Method; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
   const method = opts.method ?? (opts.body !== undefined ? 'POST' : 'GET');
-  const res = await fetch(`/api${path}`, {
+  // never wait forever on a slow or dead connection (a stuck button / spinner): give up with a clear message
+  const ctrl = new AbortController();
+  const timeoutMs = method === 'GET' ? 20_000 : 30_000;
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    ctrl.abort();
+  }, timeoutMs);
+  opts.signal?.addEventListener('abort', () => ctrl.abort());
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, {
     method,
     credentials: 'same-origin',
-    signal: opts.signal,
+    signal: ctrl.signal,
     headers: {
       ...(opts.body !== undefined ? { 'content-type': 'application/json' } : {}),
       'x-lf': '1',
     },
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-  });
-  const text = await res.text();
+    });
+  } catch (e) {
+    clearTimeout(timer);
+    if (opts.signal?.aborted) throw e;
+    const save = method !== 'GET' ? ' Vérifiez si c\'est enregistré avant de réessayer.' : '';
+    throw new ApiError(0, timedOut ? `Connexion trop lente : pas de réponse.${save}` : `Pas de connexion internet.${save}`);
+  }
+  let text: string;
+  try {
+    text = await res.text();
+  } catch {
+    throw new ApiError(0, 'Connexion coupée pendant la réponse.');
+  } finally {
+    clearTimeout(timer);
+  }
   let data: unknown = null;
   try {
     data = text ? JSON.parse(text) : null;

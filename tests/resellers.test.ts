@@ -304,6 +304,8 @@ describe('the SIB contacts file layout', () => {
   it('reads categories and several emails in one cell', () => {
     expect(categoryOf('Reseller')).toBe('revendeur');
     expect(categoryOf('Installer')).toBe('poseur');
+    expect(categoryOf('Client')).toBe('client');
+    expect(categoryOf('Particulier')).toBe('client');
     expect(splitEmails('benazzouz.quincaillerie@gmail.com / Hichambenazzouz1@gmail.com')).toEqual(['benazzouz.quincaillerie@gmail.com', 'hichambenazzouz1@gmail.com']);
   });
 });

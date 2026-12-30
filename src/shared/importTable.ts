@@ -81,7 +81,8 @@ export function guessHeaderRow(t: Table): number {
 }
 
 /** "Installer", "poseur", "artisan" -> poseur; anything else -> revendeur. */
-export function categoryOf(v: string): 'revendeur' | 'poseur' {
+export function categoryOf(v: string): 'revendeur' | 'poseur' | 'client' {
+  if (/^\s*(client|customer|particulier)s?\b/i.test(v)) return 'client';
   return /install|poseur|pose\b|artisan|applicat|carreleur|fitter/i.test(v.normalize('NFD').replace(/[\u0300-\u036f]/g, '')) ? 'poseur' : 'revendeur';
 }
 

@@ -118,7 +118,7 @@ export default function Resellers() {
           </div>
 
           <div className="flex w-fit gap-1 rounded-xl bg-muted p-1 text-sm">
-            {[['', `Tous (${data.resellers.length})`], ['revendeur', `Revendeurs (${countOf('revendeur')})`], ['poseur', `Poseurs (${countOf('poseur')})`]].map(([k, label]) => (
+            {[['', `Tous (${data.resellers.length})`], ['revendeur', `Revendeurs (${countOf('revendeur')})`], ['poseur', `Poseurs (${countOf('poseur')})`], ['client', `Clients (${countOf('client')})`]].map(([k, label]) => (
               <button key={k} type="button" onClick={() => setCategory(k)} aria-pressed={category === k} className={cn('rounded-lg px-3 py-1.5 transition-colors', category === k ? 'bg-card font-medium shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
                 {label}
               </button>

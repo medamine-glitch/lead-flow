@@ -3,7 +3,17 @@ import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    // list of every app file, so the service worker can save the whole app on the phone (works offline)
+    {
+      name: 'asset-list',
+      generateBundle(_opts, bundle) {
+        const files = Object.keys(bundle).filter((f) => f.startsWith('assets/') && !/(cyrillic|greek|vietnamese)/.test(f)).map((f) => '/' + f);
+        this.emitFile({ type: 'asset', fileName: 'asset-list.json', source: JSON.stringify(files) });
+      },
+    },
+  ],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src/web', import.meta.url)),
