@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, BellRing, CheckCheck } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import type { Notification } from '@shared/types';
 import { Button } from '@/components/ui/button';
@@ -12,6 +12,11 @@ import { relative } from '@/lib/format';
 import { enablePush, pushSupported } from '@/lib/push';
 import { useI18n } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
+
+// once per page load: a phone that already allowed notifications re-registers itself
+// (a lost or expired registration otherwise stays silent, since the "enable" button is gone)
+let resubscribed = false;
+const isIos = () => /iPhone|iPad|iPod/i.test(navigator.userAgent);
 
 export function NotificationBell() {
   const { t } = useI18n();
@@ -34,6 +39,11 @@ export function NotificationBell() {
     onSettled: () => qc.invalidateQueries({ queryKey: ['notifications'] }),
   });
   const unread = data?.unread ?? 0;
+  useEffect(() => {
+    if (resubscribed || !boot.vapidPublicKey || !pushSupported() || Notification.permission !== 'granted') return;
+    resubscribed = true;
+    enablePush(boot.vapidPublicKey).catch(() => {});
+  }, [boot.vapidPublicKey]);
 
   return (
     <DropdownMenu>
@@ -68,6 +78,18 @@ export function NotificationBell() {
           >
             <BellRing /> {t('common.enablePush')}
           </DropdownMenuItem>
+        )}
+        {boot.vapidPublicKey && !pushSupported() && (
+          <p className="mx-2 mb-1 rounded-md bg-amber-50 p-2 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+            {isIos()
+              ? "Notifications sur iPhone : dans Safari, touchez Partager → « Sur l'écran d'accueil », puis ouvrez LeadFlow depuis l'icône et activez les notifications ici."
+              : 'Ce navigateur ne reçoit pas les notifications. Utilisez Chrome (Android) ou installez l’app.'}
+          </p>
+        )}
+        {pushSupported() && perm === 'denied' && (
+          <p className="mx-2 mb-1 rounded-md bg-amber-50 p-2 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+            Notifications bloquées sur cet appareil : autorisez-les pour ce site dans les réglages du navigateur (cadenas à côté de l’adresse → Notifications), puis rechargez.
+          </p>
         )}
         <DropdownMenuSeparator />
         {(data?.items ?? []).length === 0 && <p className="p-4 text-center text-sm text-muted-foreground">{t('common.noNotifications')}</p>}

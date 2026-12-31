@@ -120,6 +120,12 @@ async function processInbound(ctx: AppCtx, m: InboundMessage): Promise<void> {
     }
   }
 
+  // the admins hear about every client message, day and night (the assignee was notified above)
+  const admins = (await ctx.store.list('users')).filter((u) => u.active && u.role === 'admin' && u.id !== lead.assigned_to);
+  for (const a of admins) {
+    notify(b, pushes, { user_id: a.id, kind: 'message', title: `💬 ${lead.full_name || phone}`, body: m.text.slice(0, 120) || `[${m.type}]`, lead_code: lead.code, now: nowIso, urgent: true });
+  }
+
   b.append('messages', {
     wa_message_id: m.id,
     lead_code: lead.code,

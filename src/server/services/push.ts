@@ -11,14 +11,15 @@ export function vapidFromEnv(env: AppCtx['env']): VapidKeys | null {
 }
 
 /**
- * Send web pushes. Skipped during quiet hours (the in-app notification is still stored).
+ * Send web pushes. Skipped during quiet hours, except urgent ones (the in-app notification is still stored).
  * Dead subscriptions (404/410) are deactivated in one batched write.
  */
 export async function sendPushes(ctx: AppCtx, jobs: PushJob[], opts: { ignoreQuietHours?: boolean } = {}): Promise<{ sent: number; skipped: number }> {
   const vapid = vapidFromEnv(ctx.env);
   if (!vapid || jobs.length === 0) return { sent: 0, skipped: jobs.length };
-  const settings = await loadSettings(ctx);
-  if (!opts.ignoreQuietHours && isQuietTime(ctx.now(), settings)) return { sent: 0, skipped: jobs.length };
+  const all = jobs;
+  if (!opts.ignoreQuietHours && isQuietTime(ctx.now(), await loadSettings(ctx))) jobs = jobs.filter((j) => j.urgent);
+  if (jobs.length === 0) return { sent: 0, skipped: all.length };
   const subs = (await ctx.store.list('push_subs')).filter((s) => s.active);
   const gone = new Set<string>();
   let sent = 0;
@@ -42,7 +43,7 @@ export async function sendPushes(ctx: AppCtx, jobs: PushJob[], opts: { ignoreQui
     for (const id of gone) b.update('push_subs', id, { active: false });
     await b.commit();
   }
-  return { sent, skipped: 0 };
+  return { sent, skipped: all.length - jobs.length };
 }
 
 /** Fire-and-forget after the response. */

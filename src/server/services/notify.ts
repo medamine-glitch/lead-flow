@@ -7,6 +7,8 @@ export interface PushJob {
   body: string;
   url: string;
   tag?: string;
+  /** sent even during quiet hours (client WhatsApp messages to the admins) */
+  urgent?: boolean;
 }
 
 /**
@@ -16,7 +18,7 @@ export interface PushJob {
 export function notify(
   b: Batch,
   pushes: PushJob[],
-  n: { user_id: string; kind: string; title: string; body: string; lead_code?: string; now: string; push?: boolean },
+  n: { user_id: string; kind: string; title: string; body: string; lead_code?: string; now: string; push?: boolean; urgent?: boolean },
 ): void {
   if (!n.user_id) return;
   b.append('notifications', {
@@ -36,6 +38,7 @@ export function notify(
       body: n.body,
       url: n.lead_code ? `/today?lead=${n.lead_code}` : '/today',
       tag: n.lead_code ? `lead-${n.lead_code}` : n.kind,
+      ...(n.urgent ? { urgent: true } : {}),
     });
   }
 }
