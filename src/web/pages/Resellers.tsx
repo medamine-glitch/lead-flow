@@ -6,7 +6,7 @@ import { Prospection, type CallInfo } from '@/components/resellers/Prospection';
 import { toast } from 'sonner';
 import { formatPhone } from '@shared/phone';
 import { ImportDialog } from '@/components/resellers/ImportDialog';
-import { CATEGORY_LABEL, categoryOfRow, ResellerForm, resellerName, StatusBadge, StatusEditor, WhatsAppButton, type ResellerRow, type RStatus } from '@/components/resellers/ResellerForm';
+import { CATEGORY_LABEL, CATEGORY_PLURAL, categoryOfRow, ResellerForm, resellerName, StatusBadge, StatusEditor, WhatsAppButton, type ResellerRow, type RStatus } from '@/components/resellers/ResellerForm';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -117,9 +117,9 @@ export default function Resellers() {
             <Tile label="Profit" value={money(data.totals.profit, { compact: true })} good />
           </div>
 
-          <div className="flex w-fit gap-1 rounded-xl bg-muted p-1 text-sm">
-            {[['', `Tous (${data.resellers.length})`], ['revendeur', `Revendeurs (${countOf('revendeur')})`], ['poseur', `Poseurs (${countOf('poseur')})`], ['client', `Clients (${countOf('client')})`]].map(([k, label]) => (
-              <button key={k} type="button" onClick={() => setCategory(k)} aria-pressed={category === k} className={cn('rounded-lg px-3 py-1.5 transition-colors', category === k ? 'bg-card font-medium shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
+          <div className="flex max-w-full gap-1 overflow-x-auto rounded-xl bg-muted p-1 text-sm sm:w-fit">
+            {[['', `Tous (${data.resellers.length})`], ...Object.entries(CATEGORY_PLURAL).map(([k, v]) => [k, `${v} (${countOf(k)})`])].map(([k, label]) => (
+              <button key={k} type="button" onClick={() => setCategory(k)} aria-pressed={category === k} className={cn('shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 transition-colors', category === k ? 'bg-card font-medium shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
                 {label}
               </button>
             ))}

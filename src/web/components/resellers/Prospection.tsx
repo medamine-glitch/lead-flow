@@ -14,7 +14,7 @@ import { relative } from '@/lib/format';
 import { api, ApiError } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { activityOf, ResellerCallDialog } from './ResellerCallDialog';
-import { CATEGORY_LABEL, categoryOfRow, resellerName, WhatsAppButton, type ResellerRow, type RStatus } from './ResellerForm';
+import { CATEGORY_LABEL, CATEGORY_PLURAL, categoryOfRow, resellerName, WhatsAppButton, type ResellerRow, type RStatus } from './ResellerForm';
 
 export interface CallInfo {
   code: string;
@@ -123,7 +123,7 @@ export function Prospection({ rows, statuses }: { rows: Row[]; statuses: RStatus
         </Select>
         <Select className="w-auto" value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Catégorie">
           <option value="">Revendeurs et poseurs</option>
-          {Object.entries(CATEGORY_LABEL).map(([k, v]) => <option key={k} value={k}>{v}s</option>)}
+          {Object.entries(CATEGORY_PLURAL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </Select>
       </div>
 

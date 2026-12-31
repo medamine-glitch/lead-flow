@@ -43,7 +43,8 @@ export function statusFromCalls(stored: string, lead: Pick<Lead, 'last_outcome' 
   return has(want) ? want : has('contacted') ? 'contacted' : 'new';
 }
 /** Revendeur (resells our tiles) or poseur (installer who buys for their jobs). */
-export const RESELLER_CATEGORIES = ['revendeur', 'poseur', 'client'] as const;
+export const RESELLER_CATEGORIES = ['revendeur', 'poseur', 'client', 'bureau_etude', 'promoteur'] as const;
+const CATEGORY_INTEREST: Record<string, string> = { revendeur: 'Revendeur', poseur: 'Poseur', client: 'Client', bureau_etude: "Bureau d'étude", promoteur: 'Promoteur' };
 
 const money = z.number().min(0).max(1e6);
 export const resellerInputSchema = z.object({
@@ -205,7 +206,7 @@ function linkLead(b: Batch, leads: Lead[], phone: string, input: Pick<ResellerIn
   do code = randomCode(6); while (used.has(code));
   used.add(code);
   const lead = b.append('leads', {
-    code, full_name: label, phone_e164: phone, phone_raw: input.phone, city: input.city, service_interest: input.category === 'poseur' ? 'Poseur' : input.category === 'client' ? 'Client' : 'Revendeur', source: 'revendeur',
+    code, full_name: label, phone_e164: phone, phone_raw: input.phone, city: input.city, service_interest: CATEGORY_INTEREST[input.category ?? 'revendeur'] ?? 'Revendeur', source: 'revendeur',
     attribution: 'manual', stage: input.status === 'active' ? 'won' : 'new', assigned_to: user.id, created_at: now, updated_at: now,
   });
   b.append('activity_log', { id: newId('a_'), lead_code: code, user_id: user.id, kind: 'lead_created', data: { source: 'revendeur' }, created_at: now });

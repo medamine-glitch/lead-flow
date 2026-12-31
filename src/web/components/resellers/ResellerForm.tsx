@@ -22,7 +22,7 @@ export interface ResellerRow {
   ice: string;
   lead_code: string;
   status: string;
-  category: 'revendeur' | 'poseur' | 'client' | '' | string;
+  category: 'revendeur' | 'poseur' | 'client' | 'bureau_etude' | 'promoteur' | '' | string;
   price_tile: number;
   price_plinthe: number;
   price_angle: number;
@@ -113,8 +113,9 @@ export function StatusEditor({ statuses, onClose }: { statuses: RStatus[]; onClo
   );
 }
 
-export const CATEGORY_LABEL: Record<string, string> = { revendeur: 'Revendeur', poseur: 'Poseur', client: 'Client' };
-export const categoryOfRow = (r: { category?: string }) => (r.category === 'poseur' || r.category === 'client' ? r.category : 'revendeur');
+export const CATEGORY_LABEL: Record<string, string> = { revendeur: 'Revendeur', poseur: 'Poseur', client: 'Client', bureau_etude: "Bureau d'étude", promoteur: 'Promoteur' };
+export const CATEGORY_PLURAL: Record<string, string> = { revendeur: 'Revendeurs', poseur: 'Poseurs', client: 'Clients', bureau_etude: "Bureaux d'étude", promoteur: 'Promoteurs' };
+export const categoryOfRow = (r: { category?: string }) => (r.category && r.category in CATEGORY_LABEL ? r.category : 'revendeur');
 
 const n = (s: string) => Number(String(s).replace(',', '.')) || 0;
 
