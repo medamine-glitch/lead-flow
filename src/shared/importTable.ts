@@ -81,10 +81,11 @@ export function guessHeaderRow(t: Table): number {
 }
 
 /** "Installer", "poseur", "artisan" -> poseur; anything else -> revendeur. */
-export function categoryOf(v: string): 'revendeur' | 'poseur' | 'client' | 'bureau_etude' | 'promoteur' {
+export function categoryOf(v: string): 'revendeur' | 'poseur' | 'client' | 'bureau_etude' | 'promoteur' | 'architecte' {
   const t = v.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   if (/^\s*(client|customer|particulier)s?\b/i.test(t)) return 'client';
-  if (/bureau|etude|\bBET\b|engineering|ingenierie|architect/i.test(t)) return 'bureau_etude';
+  if (/architect/i.test(t)) return 'architecte';
+  if (/bureau|etude|\bBET\b|engineering|ingenierie/i.test(t)) return 'bureau_etude';
   if (/promot|developer|immobili/i.test(t)) return 'promoteur';
   return /install|poseur|pose\b|artisan|applicat|carreleur|fitter/i.test(t) ? 'poseur' : 'revendeur';
 }

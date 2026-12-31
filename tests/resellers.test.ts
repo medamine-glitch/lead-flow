@@ -307,6 +307,8 @@ describe('the SIB contacts file layout', () => {
     expect(categoryOf('Client')).toBe('client');
     expect(categoryOf('Particulier')).toBe('client');
     expect(categoryOf("Bureau d'études")).toBe('bureau_etude');
+    expect(categoryOf('Architecte')).toBe('architecte');
+    expect(categoryOf("Cabinet d'architecture")).toBe('architecte');
     expect(categoryOf('Promoteur immobilier')).toBe('promoteur');
     expect(categoryOf('Carreleur')).toBe('poseur');
     expect(splitEmails('benazzouz.quincaillerie@gmail.com / Hichambenazzouz1@gmail.com')).toEqual(['benazzouz.quincaillerie@gmail.com', 'hichambenazzouz1@gmail.com']);

@@ -43,8 +43,8 @@ export function statusFromCalls(stored: string, lead: Pick<Lead, 'last_outcome' 
   return has(want) ? want : has('contacted') ? 'contacted' : 'new';
 }
 /** Revendeur (resells our tiles) or poseur (installer who buys for their jobs). */
-export const RESELLER_CATEGORIES = ['revendeur', 'poseur', 'client', 'bureau_etude', 'promoteur'] as const;
-const CATEGORY_INTEREST: Record<string, string> = { revendeur: 'Revendeur', poseur: 'Poseur', client: 'Client', bureau_etude: "Bureau d'étude", promoteur: 'Promoteur' };
+export const RESELLER_CATEGORIES = ['revendeur', 'poseur', 'client', 'bureau_etude', 'promoteur', 'architecte'] as const;
+const CATEGORY_INTEREST: Record<string, string> = { revendeur: 'Revendeur', poseur: 'Poseur', client: 'Client', bureau_etude: "Bureau d'étude", promoteur: 'Promoteur', architecte: 'Architecte' };
 
 const money = z.number().min(0).max(1e6);
 export const resellerInputSchema = z.object({
