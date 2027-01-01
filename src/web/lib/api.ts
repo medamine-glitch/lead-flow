@@ -14,7 +14,9 @@ export async function api<T>(path: string, opts: { method?: Method; body?: unkno
   const method = opts.method ?? (opts.body !== undefined ? 'POST' : 'GET');
   // never wait forever on a slow or dead connection (a stuck button / spinner): give up with a clear message
   const ctrl = new AbortController();
-  const timeoutMs = method === 'GET' ? 20_000 : 30_000;
+  // a Blob body (voice message) is sent as is, with its own type
+  const blob = typeof Blob !== 'undefined' && opts.body instanceof Blob ? opts.body : null;
+  const timeoutMs = method === 'GET' ? 20_000 : blob ? 90_000 : 30_000;
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
@@ -28,10 +30,10 @@ export async function api<T>(path: string, opts: { method?: Method; body?: unkno
     credentials: 'same-origin',
     signal: ctrl.signal,
     headers: {
-      ...(opts.body !== undefined ? { 'content-type': 'application/json' } : {}),
+      ...(opts.body !== undefined ? { 'content-type': blob ? blob.type || 'application/octet-stream' : 'application/json' } : {}),
       'x-lf': '1',
     },
-    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    body: blob ?? (opts.body !== undefined ? JSON.stringify(opts.body) : undefined),
     });
   } catch (e) {
     clearTimeout(timer);

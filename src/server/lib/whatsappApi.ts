@@ -223,12 +223,18 @@ async function call<T>(env: Env, path: string, init: RequestInit = {}, fetchFn: 
 export async function sendWhatsApp(
   env: Env,
   to: string,
-  msg: { kind: 'text'; body: string } | { kind: 'image'; link: string; caption?: string } | { kind: 'template'; name: string; language: string; params: string[] },
+  msg:
+    | { kind: 'text'; body: string }
+    | { kind: 'image'; link: string; caption?: string }
+    | { kind: 'audio'; id: string; voice: boolean }
+    | { kind: 'template'; name: string; language: string; params: string[] },
   fetchFn?: typeof fetch,
 ): Promise<string> {
   const body =
     msg.kind === 'text'
       ? { messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'text', text: { preview_url: true, body: msg.body } }
+      : msg.kind === 'audio'
+      ? { messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'audio', audio: { id: msg.id, ...(msg.voice ? { voice: true } : {}) } }
       : msg.kind === 'image'
       ? { messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'image', image: { link: msg.link, ...(msg.caption ? { caption: msg.caption } : {}) } }
       : {
@@ -274,6 +280,18 @@ export async function listTemplates(env: Env): Promise<TemplateInfo[]> {
 }
 
 /** Fetch media bytes on demand (never stored in Sheets). Two Graph calls: media URL, then binary. */
+/** Upload a file to WhatsApp (multipart); returns the media id to send (valid 30 days). */
+export async function uploadWhatsAppMedia(env: Env, data: Uint8Array, mime: string, filename: string, fetchFn: typeof fetch = fetch): Promise<string> {
+  const form = new FormData();
+  form.append('messaging_product', 'whatsapp');
+  form.append('type', mime);
+  form.append('file', new Blob([data as Uint8Array<ArrayBuffer>], { type: mime }), filename);
+  const res = await fetchFn(`${graph(env)}/${env.WHATSAPP_PHONE_NUMBER_ID}/media`, { method: 'POST', headers: { authorization: `Bearer ${waToken(env)}` }, body: form });
+  const out = (await res.json().catch(() => ({}))) as { id?: string; error?: { message?: string } };
+  if (!res.ok || !out.id) throw new Error(`whatsapp ${res.status}: ${out.error?.message ?? 'upload failed'}`);
+  return out.id;
+}
+
 export async function fetchMedia(env: Env, mediaId: string): Promise<Response> {
   const meta = await call<{ url: string; mime_type: string }>(env, `/${mediaId}`);
   const bin = await fetch(meta.url, { headers: { authorization: `Bearer ${waToken(env)}` } });

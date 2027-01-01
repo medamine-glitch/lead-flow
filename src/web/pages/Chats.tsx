@@ -74,7 +74,7 @@ export default function Chats() {
                 <span className="flex items-center gap-2">
                   <span className="truncate text-xs text-muted-foreground">
                     {c.last.direction === 'out' && '↪ '}
-                    {c.last.body || `[${c.last.type}]`}
+                    {c.last.body || (c.last.type === 'audio' || c.last.type === 'voice' ? '🎤 Vocal' : `[${c.last.type}]`)}
                   </span>
                   {c.unread > 0 && <span className="ms-auto rounded-full bg-[#25D366] px-1.5 text-[10px] font-semibold text-white">{c.unread}</span>}
                 </span>

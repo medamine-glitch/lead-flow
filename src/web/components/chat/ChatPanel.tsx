@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Check, CheckCheck, Clock, FileText, Paperclip, Send, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, Check, CheckCheck, Clock, FileText, Mic, Paperclip, Send, Sparkles, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import type { Message } from '@shared/types';
@@ -13,6 +13,7 @@ import { dateOnly, relative, timeOnly } from '@/lib/format';
 import { useI18n } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { MessageCircle } from 'lucide-react';
+import { clock, useVoiceRecorder, VOICE_MAX_SECONDS, type VoiceError } from './useVoiceRecorder';
 
 interface ChatData {
   messages: Message[];
@@ -88,6 +89,39 @@ export function ChatPanel({ code, className }: { code: string; className?: strin
     },
   });
 
+  const voice = useMutation({
+    mutationFn: (blob: Blob) => api<{ message: Message }>(`/chats/${code}/audio`, { body: blob }),
+    onMutate: async (blob: Blob) => {
+      // shown (and playable) right away, from the phone's own copy, while it uploads
+      const optimistic: Message = {
+        wa_message_id: `tmp_${Date.now()}`,
+        lead_code: code,
+        direction: 'out',
+        type: 'audio',
+        body: '',
+        media_ref: { id: '', link: URL.createObjectURL(blob) },
+        status: 'pending',
+        sent_by: boot.user.id,
+        error: '',
+        created_at: new Date().toISOString(),
+      };
+      qc.setQueryData<ChatData>(['chat', code], (old) => (old ? { ...old, messages: [...old.messages, optimistic] } : old));
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Send failed'),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ['chat', code] });
+      qc.invalidateQueries({ queryKey: ['chats'] });
+    },
+  });
+  const rec = useVoiceRecorder({
+    onRecorded: (blob, { auto }) => {
+      if (auto) toast.info(t('chat.voiceMax'));
+      voice.mutate(blob);
+    },
+    onError: (e: VoiceError) =>
+      toast.error(t(e === 'denied' ? 'chat.micDenied' : e === 'unsupported' ? 'chat.micUnsupported' : e === 'short' ? 'chat.tooShort' : 'chat.micUnsupported')),
+  });
+
   const submit = () => {
     if (open && text.trim()) send.mutate({ kind: 'text', body: text.trim() });
     else if (!open && template) send.mutate({ kind: 'template', name: template.name, language: template.language, params: params.slice(0, template.params) });
@@ -127,6 +161,23 @@ export function ChatPanel({ code, className }: { code: string; className?: strin
                 ))}
               </div>
             )}
+            {rec.state !== 'idle' ? (
+              <div className="flex items-center gap-2" role="status">
+                <Button size="icon" variant="ghost" onClick={rec.cancel} aria-label={t('chat.cancelRec')} title={t('chat.cancelRec')}>
+                  <Trash2 />
+                </Button>
+                <div className="flex h-10 flex-1 items-center gap-2 rounded-xl border bg-muted px-3 text-sm">
+                  <span className={cn('size-2.5 rounded-full bg-red-500', rec.state === 'recording' && 'animate-pulse')} />
+                  <span className="font-medium tabular-nums">{clock(rec.seconds)}</span>
+                  <span className="truncate text-xs text-muted-foreground">
+                    {t('chat.recording')} · max {clock(VOICE_MAX_SECONDS)}
+                  </span>
+                </div>
+                <Button size="icon" onClick={rec.send} disabled={rec.state !== 'recording'} aria-label={t('chat.sendVoice')} title={t('chat.sendVoice')}>
+                  <Send />
+                </Button>
+              </div>
+            ) : (
             <div className="flex items-end gap-2">
               <Button size="icon" variant="ghost" onClick={() => setShowQuick((s) => !s)} aria-label={t('chat.quickReplies')} title={t('chat.quickReplies')}>
                 <Sparkles />
@@ -145,10 +196,17 @@ export function ChatPanel({ code, className }: { code: string; className?: strin
                 className="max-h-32 min-h-10 resize-none"
                 aria-label={t('chat.placeholder')}
               />
-              <Button size="icon" onClick={submit} disabled={!text.trim() || send.isPending} aria-label={t('chat.send')}>
-                <Send />
-              </Button>
+              {text.trim() ? (
+                <Button size="icon" onClick={submit} disabled={send.isPending} aria-label={t('chat.send')}>
+                  <Send />
+                </Button>
+              ) : (
+                <Button size="icon" onClick={rec.start} aria-label={t('chat.voice')} title={t('chat.voice')}>
+                  <Mic />
+                </Button>
+              )}
             </div>
+            )}
             <p className="mt-1 px-1 text-[10px] text-muted-foreground">
               {t('chat.windowOpen')} · closes {relative(windowClosesAt(data.last_inbound_at))}
             </p>
@@ -225,7 +283,12 @@ function Bubble({ m, sender }: { m: Message; sender: string }) {
           m.status === 'failed' && 'ring-1 ring-destructive',
         )}
       >
-        {media?.link && <img src={media.link} alt="photo" className="mb-1 max-h-64 rounded-xl" loading="lazy" />}
+        {media?.link &&
+          (m.type === 'audio' ? (
+            <audio controls preload="metadata" src={media.link} className="mb-1 h-10 max-w-full" />
+          ) : (
+            <img src={media.link} alt="photo" className="mb-1 max-h-64 rounded-xl" loading="lazy" />
+          ))}
         {media?.id && <MediaView type={m.type} media={media} />}
         {m.body && <p className="whitespace-pre-wrap break-words">{m.body}</p>}
         <div className="mt-0.5 flex items-center justify-end gap-1 text-[10px] opacity-60">

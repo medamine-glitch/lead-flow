@@ -3,7 +3,7 @@ import { json, router } from '../hono';
 import { HttpError, notFound } from '../lib/http';
 import { fetchMedia, listTemplates, verifyMetaSignature, whatsappConfigured } from '../lib/whatsappApi';
 import { accessFilter } from '../services/leads';
-import { chatInbox, enqueueWebhook, markChatRead, processWebhookPayload, sendMessage } from '../services/whatsapp';
+import { AUDIO_MAX_BYTES, chatInbox, enqueueWebhook, markChatRead, processWebhookPayload, sendMessage, sendVoice } from '../services/whatsapp';
 
 /** Meta webhook (public, signature-verified). */
 export const webhookRoutes = router();
@@ -78,6 +78,14 @@ chatRoutes.get('/:code', async (c) => {
 chatRoutes.post('/:code/send', async (c) => {
   const input = await json(c, sendMessageSchema);
   const msg = await sendMessage(c.var.app, c.var.user, c.req.param('code'), input);
+  return c.json({ message: msg }, 201);
+});
+
+/** Voice message: the raw recording as the body, its type in content-type (audio/webm, audio/ogg, audio/mp4). */
+chatRoutes.post('/:code/audio', async (c) => {
+  if (Number(c.req.header('content-length') ?? 0) > AUDIO_MAX_BYTES) throw new HttpError(413, 'recording too large (16 MB max)');
+  const bytes = new Uint8Array(await c.req.arrayBuffer());
+  const msg = await sendVoice(c.var.app, c.var.user, c.req.param('code'), bytes, c.req.header('content-type') ?? '');
   return c.json({ message: msg }, 201);
 });
 

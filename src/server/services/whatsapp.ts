@@ -6,7 +6,8 @@ import { nextStatus, windowOpen } from '../../shared/whatsapp';
 import { loadSettings, type AppCtx } from '../context';
 import type { SessionUser } from '../env';
 import { HttpError, badRequest } from '../lib/http';
-import { parseWebhook, sendWhatsApp, whatsappConfigured, type InboundMessage } from '../lib/whatsappApi';
+import { webmToOgg } from '../lib/webmToOgg';
+import { parseWebhook, sendWhatsApp, uploadWhatsAppMedia, whatsappConfigured, type InboundMessage } from '../lib/whatsappApi';
 import { Batch } from '../store/Store';
 import { getClick } from './clicks';
 import { getLeadForUser, ingestLead, missingTracking } from './leads';
@@ -274,18 +275,21 @@ export async function sendMessage(
     throw badRequest('WhatsApp is not configured (WHATSAPP_ACCESS_TOKEN / WHATSAPP_PHONE_NUMBER_ID)');
   }
   const body = input.kind === 'text' ? input.body : `📄 Template: ${input.name}${input.params.length ? ` (${input.params.join(', ')})` : ''}`;
+  return saveOutbound(ctx, user, lead, nowIso, { wa_message_id: waId || newId('local_'), type: input.kind === 'text' ? 'text' : 'template', body, media_ref: null, status, error });
+}
+
+/** Save a message we sent; a sent message also marks the chat answered (and moves a "New" lead on). */
+async function saveOutbound(
+  ctx: AppCtx,
+  user: SessionUser,
+  lead: Lead,
+  nowIso: string,
+  row: { wa_message_id: string; type: string; body: string; media_ref: { id: string; mime_type?: string } | null; status: string; error: string },
+) {
+  const code = lead.code;
+  const { status, error } = row;
   const b = new Batch(ctx.store);
-  const msg = b.append('messages', {
-    wa_message_id: waId || newId('local_'),
-    lead_code: code,
-    direction: 'out',
-    type: input.kind === 'text' ? 'text' : 'template',
-    body,
-    status,
-    error,
-    sent_by: user.id,
-    created_at: nowIso,
-  });
+  const msg = b.append('messages', { ...row, lead_code: code, direction: 'out', sent_by: user.id, created_at: nowIso });
   if (status !== 'failed') {
     // Replying to a "New" lead means we've talked: it leaves "New".
     const moved = lead.stage === 'new' ? { stage: 'follow_up' } : {};
@@ -295,6 +299,68 @@ export async function sendMessage(
   await b.commit();
   if (status === 'failed') throw new HttpError(502, error || 'WhatsApp send failed', { message: msg });
   return msg;
+}
+
+export const AUDIO_MAX_BYTES = 16 * 1024 * 1024;
+
+/** What WhatsApp gets for a recording: Chrome's WebM is repackaged as Ogg/Opus (a real voice note), Firefox's Ogg
+ *  goes as it is, Safari's MP4/AAC goes as an audio file (WhatsApp shows voice notes only for Ogg/Opus). */
+export function prepareAudio(bytes: Uint8Array, contentType: string): { data: Uint8Array; mime: string; voice: boolean; ext: string } {
+  const ct = contentType.toLowerCase().trim();
+  if (!bytes.length) throw badRequest('empty recording');
+  if (bytes.length > AUDIO_MAX_BYTES) throw new HttpError(413, 'recording too large (16 MB max)');
+  if (ct.startsWith('audio/webm') || ct.startsWith('video/webm')) {
+    try {
+      return { data: webmToOgg(bytes), mime: 'audio/ogg', voice: true, ext: 'ogg' };
+    } catch (e) {
+      throw badRequest(`unreadable recording: ${(e as Error).message}`);
+    }
+  }
+  if (ct.startsWith('audio/ogg')) return { data: bytes, mime: 'audio/ogg', voice: true, ext: 'ogg' };
+  if (ct.startsWith('audio/mp4') || ct.startsWith('audio/x-m4a') || ct.startsWith('video/mp4')) return { data: bytes, mime: 'audio/mp4', voice: false, ext: 'm4a' };
+  if (ct.startsWith('audio/aac')) return { data: bytes, mime: 'audio/aac', voice: false, ext: 'aac' };
+  if (ct.startsWith('audio/mpeg')) return { data: bytes, mime: 'audio/mpeg', voice: false, ext: 'mp3' };
+  throw new HttpError(415, 'unsupported audio format');
+}
+
+/** Voice message recorded in the chat (same 24-hour rule as free text). */
+export async function sendVoice(ctx: AppCtx, user: SessionUser, code: string, bytes: Uint8Array, contentType: string) {
+  const lead = await getLeadForUser(ctx, user, code);
+  const now = ctx.now();
+  if (!windowOpen(lead.last_inbound_at, now.getTime())) {
+    throw new HttpError(422, 'The 24-hour window is closed: send an approved template instead.');
+  }
+  const audio = prepareAudio(bytes, contentType);
+  let waId = '';
+  let mediaId = '';
+  let status = 'sent';
+  let error = '';
+  if (whatsappConfigured(ctx.env)) {
+    const to = lead.phone_e164.replace(/\D/g, '');
+    try {
+      mediaId = await uploadWhatsAppMedia(ctx.env, audio.data, audio.mime, `voice.${audio.ext}`);
+      try {
+        waId = await sendWhatsApp(ctx.env, to, { kind: 'audio', id: mediaId, voice: audio.voice });
+      } catch (e) {
+        // an API version that doesn't know "voice" refuses the request (nothing sent): send it as a plain audio file
+        if (!audio.voice || !/voice|param/i.test((e as Error).message)) throw e;
+        waId = await sendWhatsApp(ctx.env, to, { kind: 'audio', id: mediaId, voice: false });
+      }
+    } catch (e) {
+      status = 'failed';
+      error = (e as Error).message.slice(0, 300);
+    }
+  } else if (ctx.env.STORE_DRIVER !== 'memory') {
+    throw badRequest('WhatsApp is not configured (WHATSAPP_ACCESS_TOKEN / WHATSAPP_PHONE_NUMBER_ID)');
+  }
+  return saveOutbound(ctx, user, lead, now.toISOString(), {
+    wa_message_id: waId || newId('local_'),
+    type: 'audio',
+    body: mediaId ? '' : '🎤 Message vocal',
+    media_ref: mediaId ? { id: mediaId, mime_type: audio.mime } : null,
+    status,
+    error,
+  });
 }
 
 export async function markChatRead(ctx: AppCtx, user: SessionUser, code: string): Promise<void> {

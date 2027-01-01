@@ -27,7 +27,7 @@ const en = {
   'call.keepTrying': 'Keep trying', 'call.markLost': 'Mark Lost', 'call.confirmLost': 'Mark this lead as Lost?', 'call.createDeal': 'Create the deal',
   'today.overdue': 'Overdue', 'today.dueNow': 'Due now', 'today.later': 'Later today', 'today.uncalled': 'New leads not yet called',
   'today.awaiting': 'Messages awaiting reply', 'today.empty': 'Nothing to do right now 🎉', 'today.title': 'Today',
-  'chat.placeholder': 'Type a message…', 'chat.send': 'Send', 'chat.windowClosed': 'The 24-hour window is closed',
+  'chat.placeholder': 'Type a message…', 'chat.send': 'Send', 'chat.voice': 'Record a voice message', 'chat.recording': 'Recording…', 'chat.cancelRec': 'Delete recording', 'chat.sendVoice': 'Send voice message', 'chat.micDenied': 'Microphone blocked: allow the microphone for this site in the browser.', 'chat.micUnsupported': 'This browser cannot record voice messages.', 'chat.tooShort': 'Voice message too short.', 'chat.voiceMax': 'Maximum length reached: voice message sent.', 'chat.windowClosed': 'The 24-hour window is closed',
   'chat.windowClosedHint': 'WhatsApp only allows approved templates when the customer has not written in the last 24 hours. Pick a template to restart the conversation.',
   'chat.windowOpen': '24h window open', 'chat.quickReplies': 'Quick replies', 'chat.template': 'Template', 'chat.empty': 'No messages yet', 'chat.inbox': 'Chats',
   'chat.notConfigured': 'WhatsApp is not configured: messages are stored but not sent.',
@@ -73,7 +73,7 @@ const fr: Dict = {
   'call.keepTrying': 'Continuer', 'call.markLost': 'Marquer Perdu', 'call.confirmLost': 'Marquer ce lead comme Perdu ?', 'call.createDeal': 'Créer la vente',
   'today.overdue': 'En retard', 'today.dueNow': 'Maintenant', 'today.later': "Plus tard aujourd'hui", 'today.uncalled': 'Nouveaux leads non appelés',
   'today.awaiting': 'Messages sans réponse', 'today.empty': 'Rien à faire pour le moment 🎉', 'today.title': "Aujourd'hui",
-  'chat.placeholder': 'Écrire un message…', 'chat.send': 'Envoyer', 'chat.windowClosed': 'La fenêtre de 24 h est fermée',
+  'chat.placeholder': 'Écrire un message…', 'chat.send': 'Envoyer', 'chat.voice': 'Enregistrer un message vocal', 'chat.recording': 'Enregistrement…', 'chat.cancelRec': 'Supprimer l\'enregistrement', 'chat.sendVoice': 'Envoyer le vocal', 'chat.micDenied': 'Micro bloqué : autorisez le micro pour ce site dans le navigateur.', 'chat.micUnsupported': 'Ce navigateur ne peut pas enregistrer de vocal.', 'chat.tooShort': 'Message vocal trop court.', 'chat.voiceMax': 'Durée maximale atteinte : vocal envoyé.', 'chat.windowClosed': 'La fenêtre de 24 h est fermée',
   'chat.windowClosedHint': "WhatsApp n'autorise que des modèles approuvés si le client n'a pas écrit depuis 24 h. Choisissez un modèle.",
   'chat.quickReplies': 'Réponses rapides', 'chat.template': 'Modèle', 'chat.empty': 'Aucun message',
   'stats.clicks': 'Clics WhatsApp', 'stats.messages': 'Vrais messages', 'stats.ctm': 'Clic → message', 'stats.calls': 'Appels',
@@ -100,7 +100,7 @@ const ar: Dict = {
   'call.title': 'تسجيل مكالمة', 'call.outcome': 'النتيجة', 'call.save': 'حفظ', 'call.next': 'المتابعة القادمة',
   'today.overdue': 'متأخر', 'today.dueNow': 'الآن', 'today.later': 'لاحقا اليوم', 'today.uncalled': 'عملاء جدد لم يتم الاتصال بهم',
   'today.awaiting': 'رسائل بانتظار الرد', 'today.title': 'اليوم',
-  'chat.placeholder': 'اكتب رسالة…', 'chat.send': 'إرسال',
+  'chat.placeholder': 'اكتب رسالة…', 'chat.send': 'إرسال', 'chat.voice': 'تسجيل رسالة صوتية', 'chat.recording': 'جارٍ التسجيل…', 'chat.cancelRec': 'حذف التسجيل', 'chat.sendVoice': 'إرسال الرسالة الصوتية', 'chat.micDenied': 'الميكروفون محظور: اسمح بالميكروفون لهذا الموقع في المتصفح.', 'chat.micUnsupported': 'هذا المتصفح لا يستطيع تسجيل رسالة صوتية.', 'chat.tooShort': 'الرسالة الصوتية قصيرة جدًا.', 'chat.voiceMax': 'تم بلوغ المدة القصوى: أُرسلت الرسالة الصوتية.',
   'stats.leads': 'العملاء المحتملون', 'stats.revenue': 'رقم المعاملات', 'stats.expenses': 'المصاريف', 'stats.netProfit': 'الربح الصافي',
 };
 
