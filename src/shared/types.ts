@@ -290,7 +290,7 @@ export const DEFAULT_SETTINGS: Settings = {
     uncalled_new_admin_minutes: 120,
   },
   whatsapp_prefill: "Hello! I'd like more information. [#CODE]",
-  whatsapp_display_number: '',
+  whatsapp_display_number: '212657061722',
   quick_replies: [
     'Hello! Thanks for contacting us. When is a good time to call you?',
     'We tried to call you, please let us know when you are available.',

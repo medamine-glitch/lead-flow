@@ -45,6 +45,9 @@ async function settingsOrDefault(c: C): Promise<Settings> {
   }
 }
 
+/** The visitor's browser, from the request itself (the website calls us from the visitor's browser). */
+const userAgent = (c: C) => (c.req.header('user-agent') ?? '').slice(0, 400);
+
 async function guard(c: C, limit: number): Promise<Settings> {
   const origin = c.req.header('origin');
   if (origin && !allowedOrigins(c).includes(origin)) throw new HttpError(403, 'origin not allowed');
@@ -67,6 +70,7 @@ publicRoutes.post('/wa-click', async (c) => {
   if (!number) throw new HttpError(503, 'whatsapp number not configured');
   if (input.website) return c.json({ code: null, whatsappUrl: buildWhatsappUrl(number, settings.whatsapp_prefill, null) }); // honeypot
   const { website: _hp, ...tracking } = input;
+  tracking.client_ua = userAgent(c);
   const country = c.req.header('cf-ipcountry') ?? (c.req.raw as { cf?: { country?: string } }).cf?.country ?? '';
   const click = await createClick(c.env, tracking, country, c.var.app.now(), settings.timezone);
   return c.json({ code: click.code, whatsappUrl: buildWhatsappUrl(number, settings.whatsapp_prefill, click.code) });
@@ -80,6 +84,7 @@ publicRoutes.post('/leads', async (c) => {
   const phone = normalizePhone(input.phone, c.env.DEFAULT_COUNTRY_CODE ?? '212');
   if (!phone) throw new HttpError(400, 'invalid phone number');
   const { full_name, email, city, service_interest, message, website: _hp, phone: _p, ...tracking } = input;
+  tracking.client_ua = userAgent(c);
 
   if (!settings.count_form_leads) {
     // Not counted as a lead: park the details for 30 days; merged if this phone later sends a WhatsApp message.

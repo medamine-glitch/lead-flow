@@ -8,8 +8,8 @@ import type { SessionUser } from '../env';
 import { HttpError, badRequest } from '../lib/http';
 import { parseWebhook, sendWhatsApp, whatsappConfigured, type InboundMessage } from '../lib/whatsappApi';
 import { Batch } from '../store/Store';
-import { getClick, guessRecentClick } from './clicks';
-import { getLeadForUser, ingestLead } from './leads';
+import { getClick } from './clicks';
+import { getLeadForUser, ingestLead, missingTracking } from './leads';
 import { notify, type PushJob } from './notify';
 import { dispatchPushes } from './push';
 import { campaignForAd } from './metaAds';
@@ -61,6 +61,10 @@ async function processInbound(ctx: AppCtx, m: InboundMessage): Promise<void> {
     const patch: Partial<Lead> = { last_inbound_at: m.timestamp, unread: (fresh.unread || 0) + 1, updated_at: nowIso };
     if (!fresh.full_name && m.name) patch.full_name = m.name;
     if (!fresh.first_message_at) patch.first_message_at = m.timestamp;
+    // a website button clicked during the conversation: fill what the lead is missing (campaign, fbc, fbp…)
+    const code = extractClickCode(m.text);
+    const click = code ? await getClick(ctx.env, code) : null;
+    if (click) Object.assign(patch, missingTracking(fresh, click, 'code'));
     b.update('leads', known.code, patch);
     lead = { ...fresh, ...patch } as Lead;
     if (lead.assigned_to) {
@@ -83,13 +87,9 @@ async function processInbound(ctx: AppCtx, m: InboundMessage): Promise<void> {
       ctwaClid = m.referral.ctwa_clid ?? '';
     } else if (known) {
       attribution = 'phone';
-    } else {
-      const guess = await guessRecentClick(ctx.env, now);
-      if (guess) {
-        tracking = guess;
-        attribution = 'guessed';
-      }
     }
+    // no code and no ad referral: no campaign. (We used to guess from the last website click, but that click
+    // can belong to another visitor, and its fbc/fbp must never be sent to Meta for this person.)
     const parked = (await ctx.env.KV.get(`form:${phone}`, 'json').catch(() => null)) as { full_name?: string; email?: string; city?: string; service_interest?: string; tracking?: Partial<Tracking> } | null;
     if (parked && attribution === 'none' && parked.tracking) {
       tracking = parked.tracking;

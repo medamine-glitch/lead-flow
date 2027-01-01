@@ -62,6 +62,19 @@
     return post('/leads', body, 8000);
   }
 
+  /** For sites with their own WhatsApp buttons: a click code for the message, or null if LeadFlow is slow or down.
+   *  Never rejects, never waits more than `ms` (default 1200). */
+  function whatsappCode(ms) {
+    return post('/wa-click', attribution(), ms || 1200).then(function (r) { return (r && r.code) || null; }, function () { return null; });
+  }
+
+  /** For sites with their own forms: send the lead with its campaign, fbc and fbp. Never rejects (true = saved). */
+  function sendLead(fields) {
+    var body = attribution();
+    for (var k in fields) if (fields[k] != null && fields[k] !== '') body[k] = String(fields[k]).slice(0, 1000);
+    return post('/leads', body, 8000).then(function () { return true; }, function () { return false; });
+  }
+
   d.addEventListener('click', function (e) {
     var el = e.target && e.target.closest && e.target.closest('[data-leadflow-whatsapp]');
     if (!el) return;
@@ -77,5 +90,5 @@
       function (err) { form.dispatchEvent(new CustomEvent('leadflow:error', { detail: err })); if (!form.hasAttribute('data-silent')) alert('Sorry, please try again or contact us on WhatsApp.'); });
   });
 
-  w.LeadFlow = { submitForm: submitForm, openWhatsApp: openWhatsApp, attribution: attribution };
+  w.LeadFlow = { submitForm: submitForm, openWhatsApp: openWhatsApp, attribution: attribution, whatsappCode: whatsappCode, sendLead: sendLead };
 })(window, document);

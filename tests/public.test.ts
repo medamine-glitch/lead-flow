@@ -4,7 +4,7 @@ import { publicApiKey } from '../src/server/lib/publicKey';
 import { resetMemoryLimits } from '../src/server/lib/ratelimit';
 import { getStore, resetMemoryStore } from '../src/server/store';
 import { MemoryStore } from '../src/server/store/MemoryStore';
-import { countClicks, guessRecentClick } from '../src/server/services/clicks';
+import { countClicks } from '../src/server/services/clicks';
 import { MemoryKV, testEnv } from './helpers';
 
 const ORIGIN = 'https://site.example';
@@ -33,7 +33,7 @@ describe('POST /api/public/wa-click', () => {
     expect(res.headers.get('access-control-allow-origin')).toBe(ORIGIN);
     const body = (await res.json()) as { code: string; whatsappUrl: string };
     expect(body.code).toMatch(/^[A-Z2-9]{5}$/);
-    expect(body.whatsappUrl).toContain('https://wa.me/212600000000?text=');
+    expect(body.whatsappUrl).toContain('https://wa.me/212657061722?text='); // the main number (settings default)
     expect(decodeURIComponent(body.whatsappUrl)).toContain(`[#${body.code}]`);
     expect(store.stats.writes).toBe(writes);
     expect((await store.list('leads')).length).toBe(leadsBefore);
@@ -85,14 +85,3 @@ describe('POST /api/public/leads', () => {
   });
 });
 
-describe('guessRecentClick', () => {
-  it('guesses only when every recent click belongs to one campaign', async () => {
-    const kv = new MemoryKV();
-    const now = new Date();
-    const t = Math.floor(now.getTime() / 1000);
-    await kv.put('click:AAAAA', JSON.stringify({ code: 'AAAAA', utm_campaign: 'x', ts: now.toISOString() }), { metadata: { d: '2025-01-01', c: 'x', t: t - 60 } });
-    expect((await guessRecentClick({ KV: kv as unknown as KVNamespace }, now))?.code).toBe('AAAAA');
-    await kv.put('click:BBBBB', JSON.stringify({ code: 'BBBBB' }), { metadata: { d: '2025-01-01', c: 'y', t: t - 30 } });
-    expect(await guessRecentClick({ KV: kv as unknown as KVNamespace }, now)).toBeNull();
-  });
-});

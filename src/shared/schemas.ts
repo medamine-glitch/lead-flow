@@ -23,6 +23,8 @@ export const trackingSchema = z.object({
   fbc: optStr(500),
   landing_page: optStr(1000),
   referrer: optStr(1000),
+  /** visitor's browser, taken by the server from the request header (a value in the body is overwritten) */
+  client_ua: optStr(400),
 });
 export type Tracking = z.infer<typeof trackingSchema>;
 

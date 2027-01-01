@@ -9,6 +9,7 @@ import { canonicalOutcome } from '../../shared/outcomes';
 import { createHash } from 'node:crypto';
 import { newId, randomCode } from '../../shared/ids';
 import { normalizePhone } from '../../shared/phone';
+import { dayKey } from '../../shared/time';
 import type { Lead, Outcome } from '../../shared/types';
 import { getAccessToken } from '../google/auth';
 import { SheetsClient } from '../google/sheets';
@@ -24,6 +25,10 @@ export interface OrderState {
   c?: Record<string, string>; l?: number;
 }
 export interface SubState { h: string; status: string; lead: string }
+/** A form lead the website posted straight to LeadFlow this recently, with the same phone and day as a new sheet
+ *  row, is that same submission (the sheet keeps only the day, so the time can't be compared). */
+const SAME_FORM_MS = 6 * 3600_000;
+
 export interface SyncState { orders: Record<string, OrderState>; landing: Record<string, SubState>; /** rules version; older states get every order recomputed once, silently */ v?: number; /** last time the Drive version history was read (ISO) */ ra?: string }
 /** Bump when the money/product rules change so existing orders are recomputed (v2: mafloor prix includes livraison, products; v3: TTC flag on items; v4: Retour flag; v5: Retour out of finance). */
 export const SYNC_RULES_VERSION = 5;
@@ -452,10 +457,16 @@ export async function syncSheets(opts: SyncOptions): Promise<SyncResult> {
           });
           stats.leadsNew++;
         } else {
-          const patch: Partial<Lead> = { returned_lead: true };
+          // The website also sends each form straight to LeadFlow (with its campaign, fbc, fbp). The same form then
+          // arrives here a few minutes later: it is that lead, not a person coming back.
+          const code = lead.code;
+          const linked = Object.values(state.landing).some((st) => st.lead === code);
+          const sameSubmission = lead.source === 'form' && !linked && Date.parse(now) - Date.parse(lead.created_at) < SAME_FORM_MS
+            && dayKey(lead.created_at, 'Africa/Casablanca') === dayKey(at, 'Africa/Casablanca');
+          const patch: Partial<Lead> = sameSubmission ? {} : { returned_lead: true };
           if (!lead.city && cell(r, C.city)) patch.city = cell(r, C.city);
           if (!lead.service_interest && cell(r, C.activity)) patch.service_interest = cell(r, C.activity).slice(0, 120);
-          if (at < lead.created_at) patch.created_at = at;
+          if (!sameSubmission && at < lead.created_at) patch.created_at = at; // the sheet has only the day: keep the real time
           patchLead(lead.code, patch);
         }
         applyStatus(lead.code, status);

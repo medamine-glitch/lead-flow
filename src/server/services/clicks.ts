@@ -130,20 +130,6 @@ export async function countClicks(env: ClickEnv, now = new Date()): Promise<{ co
   return { counts, days };
 }
 
-/**
- * Best-effort attribution when a message arrives WITHOUT a code (visitor deleted it): if every click
- * of the last `windowMin` minutes belongs to the same campaign, return the most recent one (flagged
- * "guessed" by the caller). Ambiguous => null.
- */
-export async function guessRecentClick(env: ClickEnv, now: Date, windowMin = 10): Promise<ClickRecord | null> {
-  const recent = await backend(env).recent(Math.floor(now.getTime() / 1000) - windowMin * 60);
-  if (recent.length === 0) return null;
-  const campaigns = new Set(recent.map((k) => k.c ?? ''));
-  if (campaigns.size !== 1 || [...campaigns][0] === '') return null;
-  recent.sort((a, b) => (b.t ?? 0) - (a.t ?? 0));
-  return getClick(env, recent[0].code);
-}
-
 export function buildWhatsappUrl(number: string, prefill: string, code: string | null): string {
   const digits = number.replace(/\D/g, '');
   const text = code ? (prefill.includes('[#CODE]') ? prefill.replace('[#CODE]', `[#${code}]`) : `${prefill} [#${code}]`) : prefill.replace(/\s*\[#CODE\]/, '');

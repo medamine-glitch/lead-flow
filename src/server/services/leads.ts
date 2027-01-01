@@ -133,10 +133,7 @@ export async function ingestLead(ctx: AppCtx, b: Batch, input: IngestInput): Pro
     if (!existing.email && input.email) patch.email = input.email;
     if (!existing.city && input.city) patch.city = input.city;
     if (input.first_message_at && !existing.first_message_at) patch.first_message_at = input.first_message_at;
-    // keep first-touch attribution, but fill it when the original lead had none
-    if (!existing.utm_campaign && !existing.campaign && (t.utm_campaign || t.campaign)) {
-      Object.assign(patch, trackingFields(t), { attribution: input.attribution });
-    }
+    Object.assign(patch, missingTracking(existing, t, input.attribution));
     // a lost lead coming back is a new opportunity
     if (existing.stage === 'lost') Object.assign(patch, { stage: firstStage(input.source), lost_reason: '' });
     b.update('leads', existing.code, patch);
@@ -220,6 +217,17 @@ export async function ingestLead(ctx: AppCtx, b: Batch, input: IngestInput): Pro
   return { lead, created: true, pushes };
 }
 
+/**
+ * Tracking to add to a lead we already know: first-touch campaign is kept, but a lead with no campaign takes
+ * this one, and empty browser ids (fbc, fbp, user agent, landing page) are filled from the new touch.
+ */
+export function missingTracking(existing: Lead, t: Partial<Tracking>, attribution: Attribution): Partial<Lead> {
+  if (!existing.utm_campaign && !existing.campaign && (t.utm_campaign || t.campaign)) return { ...trackingFields(t), attribution };
+  const out: Partial<Lead> = {};
+  for (const k of ['fbc', 'fbp', 'client_ua', 'landing_page', 'fbclid'] as const) if (!existing[k] && t[k]) out[k] = t[k]!;
+  return out;
+}
+
 function trackingFields(t: Partial<Tracking>): Partial<Lead> {
   return {
     campaign: t.campaign || t.utm_campaign || '',
@@ -234,6 +242,7 @@ function trackingFields(t: Partial<Tracking>): Partial<Lead> {
     fbc: t.fbc ?? '',
     landing_page: t.landing_page ?? '',
     referrer: t.referrer ?? '',
+    client_ua: t.client_ua ?? '',
   };
 }
 
