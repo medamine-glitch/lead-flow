@@ -131,7 +131,7 @@ export async function countClicks(env: ClickEnv, now = new Date()): Promise<{ co
 }
 
 export function buildWhatsappUrl(number: string, prefill: string, code: string | null): string {
-  const digits = number.replace(/\D/g, '');
+  const digits = String(number ?? '').replace(/\D/g, '');
   const text = code ? (prefill.includes('[#CODE]') ? prefill.replace('[#CODE]', `[#${code}]`) : `${prefill} [#${code}]`) : prefill.replace(/\s*\[#CODE\]/, '');
   return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
 }

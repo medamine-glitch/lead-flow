@@ -13,6 +13,7 @@ import { syncSheets, type SyncState } from '../src/server/services/sheetSync';
 import { processWebhookPayload } from '../src/server/services/whatsapp';
 import { getStore, resetMemoryStore } from '../src/server/store';
 import type { MemoryStore } from '../src/server/store/MemoryStore';
+import { Batch } from '../src/server/store/Store';
 import { dayKey } from '../src/shared/time';
 import { testEnv } from './helpers';
 
@@ -59,6 +60,18 @@ describe('WhatsApp button click -> message with the code', () => {
       fbc: AD.fbc, fbp: AD.fbp, fbclid: 'IwAR123', landing_page: AD.landing_page,
       client_ua: UA, // from the request header, never from the body
     });
+  });
+
+  it('works when the sheet saved the WhatsApp number as a number (live bug: HTTP 500)', async () => {
+    const { post, store } = await setup();
+    const b = new Batch(store);
+    b.append('settings', { key: 'whatsapp_display_number', value: 212657061722, updated_at: '' } as never);
+    await b.commit();
+    const res = await post('/wa-click', AD);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { code: string; whatsappUrl: string };
+    expect(body.whatsappUrl).toContain('https://wa.me/212657061722?text=');
+    expect(body.code).toMatch(/^[A-Z2-9]{5}$/);
   });
 
   it('a message without a code gets no campaign, even right after someone clicked', async () => {

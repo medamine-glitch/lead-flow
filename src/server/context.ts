@@ -18,6 +18,8 @@ export async function loadSettings(ctx: AppCtx): Promise<Settings> {
     const def = s[r.key];
     const val = r.value;
     if (def && typeof def === 'object' && !Array.isArray(def) && val && typeof val === 'object') s[r.key] = { ...(def as object), ...(val as object) };
+    // text settings stay text: a phone number saved in the sheet comes back as a number (212657061722)
+    else if (typeof def === 'string' && (typeof val === 'number' || typeof val === 'boolean')) s[r.key] = String(val);
     else if (val !== null && val !== undefined && val !== '') s[r.key] = val;
   }
   const settings = s as unknown as Settings;
